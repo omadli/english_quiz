@@ -124,6 +124,7 @@ WEBAPP_URL = env("WEBAPP_URL", default="")
 # Evening exam (Phase 2b)
 EXAM_WINDOW_MINUTES = env.int("EXAM_WINDOW_MINUTES", default=60)
 EXAM_REVIEW_CAP = env.int("EXAM_REVIEW_CAP", default=10)
+MISSED_SWEEP_HOUR = env.int("MISSED_SWEEP_HOUR", default=1)  # daily stale-session sweep
 
 # Guardian reports & referral bot (Phase 4a)
 GUARDIAN_REPORT_HOUR = env.int("GUARDIAN_REPORT_HOUR", default=21)

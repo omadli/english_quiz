@@ -52,4 +52,13 @@ class Command(BaseCommand):
             defaults={"crontab": practice_cron, "interval": None,
                       "task": "apps.learning.tasks.dispatch_practice_polls"},
         )
+        sweep_cron, _ = CrontabSchedule.objects.get_or_create(
+            minute="0", hour=str(settings.MISSED_SWEEP_HOUR),
+            day_of_week="*", day_of_month="*", month_of_year="*",
+        )
+        PeriodicTask.objects.update_or_create(
+            name="sweep_missed_sessions",
+            defaults={"crontab": sweep_cron, "interval": None,
+                      "task": "apps.learning.tasks.sweep_missed_sessions"},
+        )
         self.stdout.write(self.style.SUCCESS("periodic tasks registered"))

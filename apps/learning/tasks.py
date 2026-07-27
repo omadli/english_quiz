@@ -108,6 +108,17 @@ def dispatch_post_exam_reminders() -> None:
 
 
 @shared_task
+def sweep_missed_sessions() -> None:
+    from apps.learning.services.decay import abandon_stale_sessions
+
+    for telegram_id, count in abandon_stale_sessions():
+        try:
+            send_text(telegram_id, strings.MISSED_ABANDONED.format(count=count))
+        except Exception:  # best-effort
+            pass
+
+
+@shared_task
 def dispatch_practice_polls() -> None:
     for learner in active_practice_learners():
         account = getattr(learner, "telegram", None)

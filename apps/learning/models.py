@@ -55,6 +55,7 @@ class DailySession(TimeStampedModel):
         DELIVERED = "delivered", "Delivered"
         EXAM_SENT = "exam_sent", "Exam sent"
         COMPLETED = "completed", "Completed"
+        MISSED = "missed", "Missed"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="daily_sessions"
