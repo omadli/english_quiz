@@ -11,6 +11,7 @@ from apps.learning.services.progress import mark_learned
 
 PASS_RATIO = 0.8
 SAMPLE_PER_UNIT = 5
+MAX_TARGET_UNITS = 12  # cap a single test-out (~60 questions max); skip further by repeating
 
 
 def upcoming_units(profile) -> list[Unit]:
@@ -25,15 +26,21 @@ def upcoming_units(profile) -> list[Unit]:
     return list(qs)
 
 
+def selectable_targets(profile) -> list[Unit]:
+    """Upcoming units offered as test-out targets, bounded so one pass stays reasonable
+    (a far target would sample every unit in between into a single monster quiz)."""
+    return upcoming_units(profile)[:MAX_TARGET_UNITS]
+
+
 def _range_units(profile, target_unit_id: int | None) -> list[Unit]:
     """Contiguous units from the current position through `target_unit_id` (inclusive),
-    or [] if the target isn't ahead of the current position."""
+    or [] if the target isn't within the selectable (bounded) range ahead."""
     out = []
-    for u in upcoming_units(profile):
+    for u in selectable_targets(profile):
         out.append(u)
         if u.id == target_unit_id:
             return out
-    return []  # target never reached — not ahead / unknown
+    return []  # target too far ahead / behind / unknown
 
 
 def build_testout(profile, target_unit_id: int | None) -> dict:

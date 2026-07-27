@@ -64,7 +64,10 @@ def enqueue_first_delivery(user_id: int) -> None:
     `run_delivery` is date-idempotent, so the scheduled dispatch won't double-send."""
     from apps.learning.tasks import deliver_daily_words  # lazy: avoid import cycle
 
-    deliver_daily_words.delay(user_id)
+    try:
+        deliver_daily_words.delay(user_id)
+    except Exception:  # broker down — onboarding still completes; 07:00 dispatch delivers instead
+        pass
 
 
 def apply_wizard_data(profile: LearningProfile, data: dict) -> LearningProfile:

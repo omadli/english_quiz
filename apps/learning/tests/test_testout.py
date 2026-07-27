@@ -82,6 +82,16 @@ def test_submit_advances_across_passed_prefix():
     assert made[3][1][0].id not in known
 
 
+def test_build_testout_rejects_target_beyond_bound():
+    from apps.learning.services.testout import MAX_TARGET_UNITS
+    book, made = _course(units=MAX_TARGET_UNITS + 2)
+    profile = _profile_at(book, made[1][0])
+    beyond = made[MAX_TARGET_UNITS + 1][0]  # one past the cap
+    assert build_testout(profile, beyond.id)["units"] == []
+    within = made[MAX_TARGET_UNITS][0]  # last selectable
+    assert build_testout(profile, within.id)["units"]
+
+
 def test_submit_first_unit_fail_no_advance():
     book, made = _course()
     profile = _profile_at(book, made[1][0])

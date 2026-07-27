@@ -398,12 +398,12 @@ def api_testout_units(request):
     profile = _profile_from_request(request)
     if profile is None:
         return JsonResponse({"error": "unauthorized"}, status=401)
-    from apps.learning.services.testout import upcoming_units
+    from apps.learning.services.testout import selectable_targets
 
     units = [
         {"id": u.id, "book": u.book.number, "unit": u.number,
          "title": u.title, "word_count": u.word_count}
-        for u in upcoming_units(profile)
+        for u in selectable_targets(profile)
     ]
     return JsonResponse({"units": units})
 
