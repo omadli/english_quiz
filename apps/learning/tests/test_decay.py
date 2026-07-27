@@ -29,7 +29,9 @@ def _session(user, date, status=DailySession.Status.DELIVERED, n=3):
     unit, _ = Unit.objects.get_or_create(book=book, number=1)
     session = DailySession.objects.create(user=user, date=date, status=status)
     for i in range(1, n + 1):
-        w, _ = Word.objects.get_or_create(unit=unit, en=f"w{i}", defaults={"uz": f"u{i}", "order": i})
+        w, _ = Word.objects.get_or_create(
+            unit=unit, en=f"w{i}", defaults={"uz": f"u{i}", "order": i}
+        )
         SessionWord.objects.create(daily_session=session, word=w, order=i)
         WordProgress.objects.get_or_create(user=user, word=w)  # NEW by default
     return session
