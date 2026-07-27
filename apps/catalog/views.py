@@ -393,6 +393,57 @@ def api_submit_exam(request):
 
 
 @csrf_exempt  # auth is the initData HMAC, not a session cookie
+def api_testout_units(request):
+    """Units the learner can test out of (at/after their current position)."""
+    profile = _profile_from_request(request)
+    if profile is None:
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    from apps.learning.services.testout import upcoming_units
+
+    units = [
+        {"id": u.id, "book": u.book.number, "unit": u.number,
+         "title": u.title, "word_count": u.word_count}
+        for u in upcoming_units(profile)
+    ]
+    return JsonResponse({"units": units})
+
+
+@csrf_exempt  # auth is the initData HMAC, not a session cookie
+def api_testout(request):
+    """Build a test-out quiz for the contiguous range [current .. target_unit_id]."""
+    profile = _profile_from_request(request)
+    if profile is None:
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    raw = request.GET.get("target_unit_id")
+    target_id = int(raw) if raw and raw.isdigit() else None
+    from apps.learning.services.testout import build_testout
+
+    result = build_testout(profile, target_id)
+    if not result["units"]:
+        return JsonResponse({"error": "bad target"}, status=400)
+    return JsonResponse(result)
+
+
+@csrf_exempt  # auth is the initData HMAC, not a session cookie
+@require_POST
+def api_testout_submit(request):
+    """Grade a test-out server-side, advance the pointer, mark passed units learned."""
+    profile = _profile_from_request(request)
+    if profile is None:
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    try:
+        payload = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"error": "bad json"}, status=400)
+    answers = payload.get("answers") if isinstance(payload, dict) else None
+    if not isinstance(answers, list):
+        return JsonResponse({"error": "bad answers"}, status=400)
+    from apps.learning.services.testout import submit_testout
+
+    return JsonResponse(submit_testout(profile, answers))
+
+
+@csrf_exempt  # auth is the initData HMAC, not a session cookie
 @require_POST  # sending a DM is a side effect — never on GET
 def api_send_pdf(request, book_id: int):
     """DM the book's PDF to the caller via the bot — the Mini App's PDF button.
