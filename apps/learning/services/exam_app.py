@@ -40,34 +40,42 @@ def _mcq(word: Word, field: str) -> list[str]:
 
 
 def build_exam(session: DailySession, profile) -> dict:
-    """The sectioned exam payload for the Mini App (no correct answers leaked)."""
+    """The sectioned exam payload for the Mini App (no correct answers leaked).
+
+    Sizes scale to the exam pool (chosen daily words + due SRS review): quiz covers
+    EVERY word; writing/listening/speaking each cover half. So 10 words → 10/5/5,
+    20 words → 20/10/10 — not the old fixed 5/3/3."""
     words = select_exam_words(session, settings.EXAM_REVIEW_CAP)
     if not words:
         return {"sections": []}
+    half = max(1, len(words) // 2)
 
     def sample(n: int) -> list[Word]:
         return random.sample(words, min(n, len(words)))
+
+    quiz_words = list(words)
+    random.shuffle(quiz_words)  # don't quiz in delivery order
 
     sections = [
         {"kind": "quiz", "questions": [
             {"word_id": w.id, "en": w.en, "pos": w.part_of_speech,
              "ipa": w.pronunciation, "options": _mcq(w, "uz")}
-            for w in sample(5)
+            for w in quiz_words
         ]},
         {"kind": "writing", "questions": [
             {"word_id": w.id, "uz": w.uz, "definition": w.definition,
              "len": len(w.en), "first": w.en[:1]}
-            for w in sample(3)
+            for w in sample(half)
         ]},
         {"kind": "listening", "questions": [
             {"word_id": w.id, "en": w.en, "options": _mcq(w, "uz")}
-            for w in sample(3)
+            for w in sample(half)
         ]},
     ]
     if profile and profile.speaking_enabled:
         sections.append({"kind": "speaking", "questions": [
             {"word_id": w.id, "en": w.en, "uz": w.uz, "ipa": w.pronunciation}
-            for w in sample(3)
+            for w in sample(half)
         ]})
     return {"sections": sections}
 

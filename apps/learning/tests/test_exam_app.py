@@ -82,3 +82,45 @@ def test_submit_exam_idempotent_when_completed():
     again = exam_app.submit_exam(session, [{"word_id": words[0].id, "kind": "quiz", "answer": "x"}])
     assert again.get("already") is True
     assert ExamQuestion.objects.filter(daily_session=session).count() == 1  # not re-created
+
+
+def _session_with_n(n_words, speaking=False):
+    user = User.objects.create(first_name="X")
+    profile = LearningProfile.objects.create(user=user, speaking_enabled=speaking)
+    book = Book.objects.create(number=1, title="B1", slug="b1")
+    unit = Unit.objects.create(book=book, number=1)
+    words = [
+        Word.objects.create(unit=unit, en=f"w{i}", uz=f"u{i}", order=i)
+        for i in range(1, n_words + 1)
+    ]
+    session = DailySession.objects.create(
+        user=user, date=timezone.localdate(), status=DailySession.Status.DELIVERED
+    )
+    for i, w in enumerate(words, 1):
+        SessionWord.objects.create(daily_session=session, word=w, order=i)
+    return session, profile
+
+
+def test_build_exam_quiz_covers_all_words_others_half():
+    session, profile = _session_with_n(10)
+    by_kind = {s["kind"]: s["questions"] for s in exam_app.build_exam(session, profile)["sections"]}
+    assert len(by_kind["quiz"]) == 10       # every word
+    assert len(by_kind["writing"]) == 5     # half
+    assert len(by_kind["listening"]) == 5   # half
+    assert "speaking" not in by_kind
+
+
+def test_build_exam_scales_up_and_includes_speaking():
+    session, profile = _session_with_n(20, speaking=True)
+    by_kind = {s["kind"]: s["questions"] for s in exam_app.build_exam(session, profile)["sections"]}
+    assert len(by_kind["quiz"]) == 20
+    assert len(by_kind["writing"]) == 10
+    assert len(by_kind["listening"]) == 10
+    assert len(by_kind["speaking"]) == 10
+
+
+def test_build_exam_empty_pool():
+    user = User.objects.create(first_name="Y")
+    profile = LearningProfile.objects.create(user=user)
+    session = DailySession.objects.create(user=user, date=timezone.localdate())
+    assert exam_app.build_exam(session, profile) == {"sections": []}
