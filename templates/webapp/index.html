@@ -484,10 +484,12 @@
              <div class="grid grid-cols-2 gap-2.5 pt-1">
                <button id="e-books" class="rounded-xl bg-accent text-accent-ink font-semibold py-2.5 text-sm active:scale-95 transition">📚 Kitoblar</button>
                <button id="e-games" class="rounded-xl bg-card border border-line font-semibold py-2.5 text-sm active:scale-95 transition">🎮 Mashqlar</button>
+               <button id="e-testout" class="col-span-2 rounded-xl bg-card border border-line font-semibold py-2.5 text-sm active:scale-95 transition">🎓 Bilaman — test topshirib o'tkazish</button>
              </div>
            </div>`);
         document.getElementById("e-books").addEventListener("click", () => setTab("books"));
         document.getElementById("e-games").addEventListener("click", () => setTab("games"));
+        document.getElementById("e-testout").addEventListener("click", () => showTestoutPicker());
         return;
       }
       const done = status === "completed";
@@ -505,6 +507,7 @@
              ⏳ Kechagi imtihon — <span class="hl">qarzdorlik</span>
              <div class="text-[11px] font-normal text-muted mt-0.5">bugun topshirsangiz, kechangi kun hisobga olinadi (oxirgi imkoniyat)</div>
            </button>` : "";
+      const testoutBtn = `<button id="t-testout" class="w-full rounded-2xl bg-card border border-line font-semibold py-3 text-sm text-muted active:scale-[.99] transition">🎓 Oldingi unitlarni bilaman — test topshirib o'tkazish</button>`;
       setContent("px-4 py-4 pb-24 space-y-3",
         `<div class="rounded-2xl bg-card border border-line p-4 flex items-center justify-between gap-3">
            <div>
@@ -513,7 +516,7 @@
            </div>
            <button id="t-play" class="shrink-0 grid h-11 w-11 place-items-center rounded-full bg-accent text-accent-ink text-lg active:scale-90 transition" aria-label="Barcha so'zlarni tinglash">▶︎</button>
          </div>` +
-        makeupCard + examBtn + words.map(wordCard).join(""));
+        makeupCard + examBtn + testoutBtn + words.map(wordCard).join(""));
       bindWordCards();
       document.getElementById("t-play").addEventListener("click", () => {
         try { speechSynthesis.cancel(); } catch (e) {}
@@ -525,6 +528,7 @@
       });
       if (todayExam) document.getElementById("t-exam").addEventListener("click", () => showExam(todayExam));
       if (makeupExam) document.getElementById("t-makeup").addEventListener("click", () => showExam(makeupExam));
+      document.getElementById("t-testout").addEventListener("click", () => showTestoutPicker());
     }
 
     // ---- Bo'limli imtihon: Test -> Yozish -> Tinglash -> Gapirish ----------
@@ -631,6 +635,87 @@
             rec.start();
           });
         }
+      }
+      render();
+    }
+
+    // ---- Test-out: "men bu unitlarni bilaman" -----------------------------
+    async function apiTestoutUnits() { return getJSON("api/testout/units/"); }
+    async function apiTestoutBuild(targetId) { return getJSON(`api/testout/?target_unit_id=${targetId}`); }
+    async function submitTestout(answers) {
+      const res = await fetch("/webapp/api/testout/submit/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData },
+        body: JSON.stringify({ answers }),
+      });
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
+    }
+
+    async function showTestoutPicker() {
+      setHeader("Bilaman", "Test topshirib o'tkazish"); setBack(() => setTab("today")); loading();
+      let units = [];
+      try { units = (await apiTestoutUnits()).units || []; } catch (e) { return message("Hozircha ochilmadi."); }
+      if (!units.length) return message("Barcha unitlar allaqachon ochilgan. 🎉");
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="rounded-2xl bg-card border border-line p-4">
+           <div class="text-[15px] font-bold">🎓 Qaysi unitgacha bilasiz?</div>
+           <p class="text-[12px] text-muted mt-1">Tanlagan unitgacha bo'lgan barcha so'zlardan qisqa test. O'tsangiz — o'sha unitlar o'rganilgan hisoblanadi va keyingisidan davom etasiz.</p>
+         </div>` +
+        units.map((u) =>
+          `<button data-id="${u.id}" class="js-to w-full rounded-2xl bg-card border border-line p-3.5 text-left active:scale-[.99] transition">
+             <span class="font-semibold">Book ${u.book} · Unit ${u.unit}</span>
+             <span class="text-[12px] text-muted"> · ${u.word_count} so'z</span>
+           </button>`).join(""));
+      contentEl.querySelectorAll(".js-to").forEach((el) =>
+        el.addEventListener("click", () => showTestout(Number(el.dataset.id))));
+    }
+
+    async function showTestout(targetId) {
+      setHeader("Bilaman testi", ""); setBack(() => showTestoutPicker()); loading();
+      let data;
+      try { data = await apiTestoutBuild(targetId); } catch (e) { return message("Test ochilmadi. Qaytadan urining."); }
+      const queue = [];
+      (data.units || []).forEach((u) => u.questions.forEach((q) => queue.push(q)));
+      if (!queue.length) return message("Bu oraliqda savol yo'q.");
+      const answers = [];
+      let i = 0;
+      function record(answer) {
+        answers.push({ word_id: queue[i].word_id, answer: answer || "" });
+        i++;
+        (i >= queue.length) ? finish() : render();
+      }
+      async function finish() {
+        loading(); setBack(null);
+        let r;
+        try { r = await submitTestout(answers); } catch (e) { return message("Yuborishda xatolik."); }
+        const ok = (r.passed_units || []).length > 0;
+        const head = ok
+          ? `<div class="text-6xl a-pop">🎓</div>
+             <div class="text-xl font-black">${r.passed_units.length} ta unit o'rganildi!</div>
+             <p class="text-sm text-muted">Keyingi: <span class="hl">Book ${r.advanced_to.book} · Unit ${r.advanced_to.unit}</span> dan davom etasiz.</p>`
+          : `<div class="text-6xl a-pop">📚</div>
+             <div class="text-lg font-bold">Hali tayyor emas</div>
+             <p class="text-sm text-muted">Birinchi unit 80% dan o'tmadi — hozirgi joyingizdan o'rganib boramiz.</p>`;
+        setContent("px-4 py-12 pb-24 text-center space-y-3",
+          head +
+          `<button id="to-done" class="mt-3 rounded-2xl bg-accent text-accent-ink font-semibold px-7 py-3 active:scale-95 transition">Yopish</button>`);
+        document.getElementById("to-done").addEventListener("click", () => setTab("today"));
+      }
+      const progress = () => `<div class="h-1.5 rounded-full bg-line overflow-hidden mb-4"><div class="h-full bg-accent" style="width:${Math.round((i / queue.length) * 100)}%"></div></div>`;
+      const mcq = (q) => q.options.map((o) => `<button class="js-topt w-full rounded-2xl bg-card border border-line p-3.5 text-left text-[15px] active:scale-[.99] transition" data-v="${esc(o)}">${esc(o)}</button>`).join("");
+      function render() {
+        const q = queue[i];
+        setHeader(`Bilaman · ${i + 1}/${queue.length}`, "");
+        setContent("px-4 py-5 pb-24 space-y-3", progress() +
+          `<div class="text-center mb-4"><div class="text-3xl font-bold tracking-tight">${esc(q.en)}</div><div class="text-[11px] text-muted mt-2">To'g'ri tarjimani tanlang</div></div>` + mcq(q));
+        contentEl.querySelectorAll(".js-topt").forEach((el) => el.addEventListener("click", () => {
+          if (contentEl.dataset.answered) return;
+          contentEl.dataset.answered = "1";
+          el.classList.add("ring-2", "ring-accent");
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+          setTimeout(() => { delete contentEl.dataset.answered; record(el.dataset.v); }, 200);
+        }));
       }
       render();
     }
