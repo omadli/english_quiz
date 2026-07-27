@@ -121,6 +121,30 @@ async def test_save_persists_and_clears(mock_apply):
     assert await state.get_state() is None
 
 
+@patch("bot.handlers.onboarding.enqueue_first_delivery")
+@patch("bot.handlers.onboarding.apply_wizard_data")
+async def test_save_wizard_first_time_enqueues_delivery(mock_apply, mock_enqueue):
+    profile = MagicMock()
+    profile.onboarded = False  # first onboarding
+    profile.user_id = 123
+    state = _state()
+    await state.set_state(OnboardingStates.confirm)
+    await ob.save_wizard(_cb("onb:save"), state, profile=profile)
+    mock_enqueue.assert_called_once_with(123)  # start today, don't wait for tomorrow's 07:00
+
+
+@patch("bot.handlers.onboarding.enqueue_first_delivery")
+@patch("bot.handlers.onboarding.apply_wizard_data")
+async def test_save_wizard_settings_edit_does_not_enqueue(mock_apply, mock_enqueue):
+    profile = MagicMock()
+    profile.onboarded = True  # a settings edit re-enters the wizard; must NOT re-deliver
+    profile.user_id = 123
+    state = _state()
+    await state.set_state(OnboardingStates.confirm)
+    await ob.save_wizard(_cb("onb:save"), state, profile=profile)
+    mock_enqueue.assert_not_called()
+
+
 def test_format_summary_contains_values():
     text = ob.format_summary({
         "words_per_session": 12, "study_weekdays": [0, 2], "morning_time": datetime.time(7, 0),

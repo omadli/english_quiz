@@ -14,7 +14,7 @@ from bot.keyboards.onboarding import (
     morning_keyboard,
     weekdays_keyboard,
 )
-from bot.services.users import apply_wizard_data
+from bot.services.users import apply_wizard_data, enqueue_first_delivery
 from bot.states.onboarding import OnboardingStates
 from bot.validators import parse_time, toggle_weekday
 
@@ -159,7 +159,10 @@ async def pick_audio_repeat(callback: CallbackQuery, state: FSMContext) -> None:
 async def save_wizard(callback: CallbackQuery, state: FSMContext, profile: LearningProfile) -> None:
     await callback.answer()
     data = await state.get_data()
+    first_time = not profile.onboarded  # settings edits re-enter here; only first onboard delivers
     await sync_to_async(apply_wizard_data)(profile, data)
     await state.clear()
     await callback.message.edit_text(strings.ONBOARD_DONE)
+    if first_time:
+        await sync_to_async(enqueue_first_delivery)(profile.user_id)
     await show_menu(callback.message)

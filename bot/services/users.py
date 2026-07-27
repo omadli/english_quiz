@@ -58,6 +58,15 @@ def set_starting_position(profile: LearningProfile) -> LearningProfile:
     return profile
 
 
+def enqueue_first_delivery(user_id: int) -> None:
+    """Kick off the first daily delivery right after onboarding, so a user who
+    signs up today starts today instead of waiting for tomorrow's 07:00 dispatch.
+    `run_delivery` is date-idempotent, so the scheduled dispatch won't double-send."""
+    from apps.learning.tasks import deliver_daily_words  # lazy: avoid import cycle
+
+    deliver_daily_words.delay(user_id)
+
+
 def apply_wizard_data(profile: LearningProfile, data: dict) -> LearningProfile:
     """Persist collected wizard settings, mark onboarded, and set the starting position.
 

@@ -19,7 +19,7 @@ from bot.handlers.group_quiz import seed_group_quiz_from_config
 from bot.handlers.menu import menu_keyboard, show_menu
 from bot.handlers.quiz_practice import start_shared_quiz
 from bot.keyboards.onboarding import intro_keyboard, words_keyboard
-from bot.services.users import set_starting_position, update_profile
+from bot.services.users import enqueue_first_delivery, set_starting_position, update_profile
 from bot.states.onboarding import OnboardingStates
 
 router = Router()
@@ -108,8 +108,11 @@ async def use_defaults(
     callback: CallbackQuery, state: FSMContext, profile: LearningProfile
 ) -> None:
     await callback.answer()
+    first_time = not profile.onboarded
     await sync_to_async(update_profile)(profile, onboarded=True, **DEFAULTS)
     await sync_to_async(set_starting_position)(profile)
     await state.clear()
     await callback.message.edit_text(strings.ONBOARD_DONE)
+    if first_time:
+        await sync_to_async(enqueue_first_delivery)(profile.user_id)
     await show_menu(callback.message)
