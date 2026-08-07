@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "apps.learning",
     "apps.quiz",
     "apps.relations",
+    "apps.adminpanel",
 ]
 
 MIDDLEWARE = [

@@ -60,7 +60,7 @@ class DailySession(TimeStampedModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="daily_sessions"
     )
-    date = models.DateField()
+    date = models.DateField(db_index=True)  # admin panel aggregates by day
     book = models.ForeignKey(
         "catalog.Book", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )

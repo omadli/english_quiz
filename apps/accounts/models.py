@@ -23,7 +23,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     is_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
-    date_joined = models.DateTimeField(default=timezone.now)
+    date_joined = models.DateTimeField(default=timezone.now, db_index=True)  # signup stats
 
     USERNAME_FIELD = "phone_number"
     REQUIRED_FIELDS = ["first_name"]
