@@ -35,3 +35,13 @@ def test_user_detail_returns_profile_position_sessions_and_words():
 
 def test_user_detail_returns_none_for_unknown_user():
     assert user_detail(999999) is None
+
+
+def test_user_detail_dashboard_keys_the_panel_renders():
+    """The SPA reads these by name — a rename here shows up as 'undefined' in the UI."""
+    user = User.objects.create(first_name="Ali")
+    TelegramAccount.objects.create(user=user, telegram_id=1)
+    LearningProfile.objects.create(user=user, onboarded=True)
+    dash = user_detail(user.id)["dashboard"]
+    assert {"learned", "total", "streak", "accuracy", "missed_days"} <= set(dash)
+    assert "pct" in dash["accuracy"] and "count" in dash["missed_days"]

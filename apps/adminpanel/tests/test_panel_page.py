@@ -25,3 +25,12 @@ def test_panel_page_renders_for_admin(client, settings):
     assert "/panel/api/" in body  # the SPA knows where its data is
     assert 'api("overview/")' in body
     assert "X-Telegram-Init-Data" in body  # ...and carries Mini App auth
+
+
+def test_panel_page_wires_every_tab(client, settings):
+    settings.ADMIN_IDS = [111]
+    client.force_login(_admin())
+    body = client.get("/panel/").content.decode()
+    for marker in ('api("users/', 'api("groups/', 'api("words/',
+                   "showUsers", "showUser", "runAction"):
+        assert marker in body
