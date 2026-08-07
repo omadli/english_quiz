@@ -127,6 +127,8 @@ EXAM_WINDOW_MINUTES = env.int("EXAM_WINDOW_MINUTES", default=60)
 EXAM_REVIEW_CAP = env.int("EXAM_REVIEW_CAP", default=10)
 MISSED_SWEEP_HOUR = env.int("MISSED_SWEEP_HOUR", default=1)  # daily stale-session sweep
 
+ROLLUP_HOUR = env.int("ROLLUP_HOUR", default=2)  # nightly DailyStat rollup
+
 # Admin panel (/panel/) — Telegram user ids, comma separated. Empty = nobody.
 ADMIN_IDS = [
     int(x) for x in env.list("ADMIN_IDS", default=[]) if str(x).strip().lstrip("-").isdigit()
