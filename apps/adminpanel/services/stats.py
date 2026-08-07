@@ -114,3 +114,68 @@ def user_list(q: str = "", status: str = "all", book: int | None = None, page: i
         "page": page,
         "pages": max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
     }
+
+
+def user_detail(user_id: int) -> dict | None:
+    """Everything the panel shows on one learner. Reuses build_dashboard so the
+    admin sees exactly the charts the learner sees."""
+    from apps.learning.services.dashboard import build_dashboard
+
+    profile = (
+        LearningProfile.objects.select_related(
+            "user", "user__telegram", "current_book", "current_unit"
+        )
+        .filter(user_id=user_id)
+        .first()
+    )
+    if profile is None:
+        return None
+    user = profile.user
+    account = getattr(user, "telegram", None)
+    today = timezone.localdate()
+    sessions = [
+        {
+            "date": s.date.isoformat(),
+            "status": s.status,
+            "score": s.score,
+            "total": s.total,
+            "passed": s.passed,
+            "repeat": s.repeat,
+            "waived": s.waived,
+        }
+        for s in DailySession.objects.filter(user=user).order_by("-date")[:10]
+    ]
+    today_session = DailySession.objects.filter(user=user, date=today).first()
+    today_words = (
+        list(today_session.words.order_by("order").values_list("en", flat=True))
+        if today_session
+        else []
+    )
+    return {
+        "id": user.id,
+        "name": user.full_name,
+        "username": getattr(account, "username", ""),
+        "telegram_id": getattr(account, "telegram_id", None),
+        "blocked": getattr(account, "blocked_bot", False),
+        "joined": user.date_joined.date().isoformat(),
+        "position": {
+            "book": profile.current_book.number if profile.current_book else None,
+            "unit": profile.current_unit.number if profile.current_unit else None,
+        },
+        "settings": {
+            "words_per_session": profile.words_per_session,
+            "study_weekdays": profile.study_weekdays,
+            "morning_time": profile.morning_time.strftime("%H:%M"),
+            "exam_time": profile.exam_time.strftime("%H:%M"),
+            "audio_enabled": profile.audio_enabled,
+            "audio_repeat": profile.audio_repeat,
+            "en_voice": profile.en_voice,
+            "uz_voice": profile.uz_voice,
+            "nudges_enabled": profile.nudges_enabled,
+            "speaking_enabled": profile.speaking_enabled,
+            "is_active": profile.is_active,
+        },
+        "sessions": sessions,
+        "today_words": today_words,
+        "dashboard": build_dashboard(user),
+    }

@@ -36,6 +36,15 @@ def api_overview(request, account):
 
 @csrf_exempt
 @admin_required
+def api_user_detail(request, account, user_id: int):
+    data = stats.user_detail(user_id)
+    if data is None:
+        return JsonResponse({"error": "not found"}, status=404)
+    return JsonResponse(data)
+
+
+@csrf_exempt
+@admin_required
 def api_users(request, account):
     return JsonResponse(
         stats.user_list(
