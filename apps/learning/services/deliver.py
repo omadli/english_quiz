@@ -31,13 +31,13 @@ DEBT_LIMIT = 2  # failed/skipped exams in a row → no new words until one is pa
 _DEBT_SCAN = 10  # how far back to look; we only need to know if the run reaches the limit
 _DEBT_CAPTION = (
     "⏸ <b>Yangi so'zlar to'xtatildi</b>\n"
-    "{count} kunlik imtihon topshirilmagan (yoki o'talmagan). Yangi unitga o'tish uchun "
+    "Topshirilmagan (yoki o'talmagan) imtihonlar bor. Yangi unitga o'tish uchun "
     "quyidagi so'zlardan imtihonda kamida <b>{pct}%</b> to'plang 👇\n\n"
 )
 
 
-def _pause_header(count: int) -> str:
-    return _DEBT_CAPTION.format(count=count, pct=round(dj_settings.EXAM_PASS_RATIO * 100))
+def _pause_header() -> str:
+    return _DEBT_CAPTION.format(pct=round(dj_settings.EXAM_PASS_RATIO * 100))
 
 
 def _offered(session: DailySession) -> bool:
@@ -84,9 +84,22 @@ def _debt_words(sessions: list[DailySession], limit: int, date) -> list:
     return [pool[(start + i) % len(pool)] for i in range(limit)]
 
 
-def is_paused(user_id: int, date) -> bool:
-    """Are new words on hold for this learner today? (Mini App banner + re-sends.)"""
-    return len(_debt_sessions(user_id, date)) >= DEBT_LIMIT
+def is_repeat_day(session: DailySession) -> bool:
+    """Are today's words ones the learner already had — i.e. was delivery paused?
+
+    Read off the session itself, NOT by recomputing the debt run: passing
+    yesterday's makeup at noon lifts the pause for TOMORROW, but today's words
+    are still the backlog and the pointer is still frozen. Recomputing would flip
+    the banner off mid-day and label old words as a fresh batch."""
+    ids = set(session.words.values_list("id", flat=True))
+    if not ids:
+        return False
+    seen = SessionWord.objects.filter(
+        daily_session__user_id=session.user_id,
+        daily_session__date__lt=session.date,
+        word_id__in=ids,
+    ).values_list("word_id", flat=True)
+    return ids <= set(seen)
 
 
 def _webapp_today_url() -> str | None:
@@ -143,7 +156,7 @@ def run_delivery(user_id: int) -> DailySession | None:
     )
     caption = _word_list_caption(words)
     if paused:
-        caption = _pause_header(len(debt)) + caption
+        caption = _pause_header() + caption
     try:
         send_daily(account.telegram_id, caption, audio, _webapp_today_url())
     except TelegramForbiddenError:
@@ -197,7 +210,6 @@ def today_session_payload(user_id: int):
     caption = _word_list_caption(words)
     # Same header the morning delivery used — otherwise re-opening the task on a
     # paused day just shows yesterday's words with no explanation.
-    debt = _debt_sessions(user_id, session.date)
-    if len(debt) >= DEBT_LIMIT:
-        caption = _pause_header(len(debt)) + caption
+    if is_repeat_day(session):
+        caption = _pause_header() + caption
     return caption, audio

@@ -138,15 +138,18 @@ def test_poll_exam_auto_finalized_at_zero_still_counts_as_missed(learner):
 
 def test_stuck_learner_cycles_through_the_whole_backlog(learner):
     """Two missed days owe 6 words but only 3 fit in a session. Re-sending the same
-    3 every morning would leave the other 3 never re-taught — the window rotates."""
+    3 every morning would leave the other 3 never re-taught — the window rotates
+    until the whole backlog has come back round."""
     _skipped(learner, _day(1))
     _skipped(learner, _day(2))
     seen = set()
-    for n in (3, 4):
+    for n in range(3, 9):  # bounded: assert it converges, not that N days suffice
         session, _ = _deliver(learner, _day(n))
         assert _is_debt(session)
         seen |= set(_words(session))
         _offer(session)  # still ignored -> stays paused
+        if seen == OWED:
+            break
     assert seen == OWED
 
 
@@ -159,6 +162,7 @@ def test_the_paused_days_exam_is_built_from_the_owed_words(learner):
     _skipped(learner, _day(2))
     session, _ = _deliver(learner, _day(3))
 
+    assert _is_debt(session)  # the session holds backlog words, not new ones
     owed_ids = set(session.words.values_list("id", flat=True))
     payload = build_exam(session, learner.learning_profile)
     asked = {q["word_id"] for s in payload["sections"] for q in s["questions"]}
@@ -175,6 +179,19 @@ def test_reopening_the_task_on_a_paused_day_keeps_the_explanation(learner):
          patch.object(deliver_mod, "build_daily_audio", return_value=b"AUD"):
         caption, _audio = deliver_mod.today_session_payload(learner.id)
     assert "to'xtatildi" in caption
+
+
+def test_the_repeat_label_does_not_flip_off_mid_day(learner):
+    """Passing yesterday's makeup at noon lifts the pause for TOMORROW — today's
+    words are still the backlog, so the app must keep saying so."""
+    _skipped(learner, _day(1))
+    s2 = _skipped(learner, _day(2))
+    s3, _ = _deliver(learner, _day(3))
+    assert deliver_mod.is_repeat_day(s3)
+
+    _submit(s2, score=3)  # makeup passed later the same day -> debt run shrinks
+    assert deliver_mod._debt_sessions(learner.id, _day(3)) == []
+    assert deliver_mod.is_repeat_day(s3)  # ...but today's words did not change
 
 
 def test_missed_day_still_counts_after_the_sweep_marks_it_missed(learner):

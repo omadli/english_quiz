@@ -250,16 +250,16 @@ def api_today(request):
     words = [
         sw.word for sw in session.session_words.select_related("word__unit__book").order_by("order")
     ]
-    from apps.learning.services.deliver import is_paused
+    from apps.learning.services.deliver import is_repeat_day
 
     return JsonResponse(
         {
             "status": session.status,
             # Completed != done: a below-the-bar score repeats tomorrow (pacing gate).
             "passed": session.passed,
-            # New words are on hold — the app must say so, or these look like today's
-            # fresh batch and the learner has no idea why they repeat.
-            "paused": is_paused(profile.user_id, today),
+            # These are re-delivered backlog words, not today's fresh batch — the app
+            # must say so or the learner has no idea why they repeat.
+            "paused": is_repeat_day(session),
             "date": today.isoformat(),
             "words": [_word_payload(w, with_context=True) for w in words],
         }
