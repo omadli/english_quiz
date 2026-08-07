@@ -15,6 +15,7 @@ from apps.common.tts import DEFAULT_VOICE, EN_VOICES, UZ_VOICES
 from apps.common.webapp_auth import parse_init_data
 from apps.learning.models import DailySession, LearnedWord, LearningProfile
 from apps.learning.services.dashboard import build_dashboard
+from apps.learning.services.profile_settings import clean_settings
 from apps.relations.services.guardian import ward_profile
 from apps.relations.services.reports import guardian_wards
 
@@ -173,50 +174,6 @@ def _profile_payload(profile: LearningProfile) -> dict:
     }
 
 
-def _as_int(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _parse_hhmm(value):
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.datetime.strptime(value.strip(), "%H:%M").time()
-    except ValueError:
-        return None
-
-
-def _clean_settings(payload: dict) -> dict:
-    """Validate/coerce incoming settings at the trust boundary — drop anything invalid."""
-    updates = {}
-    wps = _as_int(payload.get("words_per_session")) if "words_per_session" in payload else None
-    if wps is not None and 1 <= wps <= 50:
-        updates["words_per_session"] = wps
-    rep = _as_int(payload.get("audio_repeat")) if "audio_repeat" in payload else None
-    if rep is not None and 1 <= rep <= 5:
-        updates["audio_repeat"] = rep
-    if isinstance(payload.get("study_weekdays"), list):
-        updates["study_weekdays"] = sorted(
-            {d for d in payload["study_weekdays"] if isinstance(d, int) and 0 <= d <= 6}
-        )
-    for key in ("morning_time", "exam_time"):
-        if key in payload:
-            parsed = _parse_hhmm(payload[key])
-            if parsed is not None:
-                updates[key] = parsed
-    for key in ("audio_enabled", "nudges_enabled", "speaking_enabled"):
-        if key in payload:
-            updates[key] = bool(payload[key])
-    if payload.get("en_voice") in {v[0] for v in EN_VOICES}:
-        updates["en_voice"] = payload["en_voice"]
-    if payload.get("uz_voice") in {v[0] for v in UZ_VOICES}:
-        updates["uz_voice"] = payload["uz_voice"]
-    return updates
-
-
 @csrf_exempt  # auth is the initData HMAC, not a session cookie
 def api_profile(request):
     profile = _profile_from_request(request)
@@ -227,7 +184,7 @@ def api_profile(request):
             payload = json.loads(request.body or b"{}")
         except (json.JSONDecodeError, UnicodeDecodeError):
             return JsonResponse({"error": "bad json"}, status=400)
-        updates = _clean_settings(payload if isinstance(payload, dict) else {})
+        updates = clean_settings(payload if isinstance(payload, dict) else {})
         if updates:
             for key, value in updates.items():
                 setattr(profile, key, value)
@@ -311,7 +268,7 @@ def api_ward_settings(request, learner_id: int):
             payload = json.loads(request.body or b"{}")
         except (json.JSONDecodeError, UnicodeDecodeError):
             return JsonResponse({"error": "bad json"}, status=400)
-        updates = _clean_settings(payload if isinstance(payload, dict) else {})
+        updates = clean_settings(payload if isinstance(payload, dict) else {})
         if updates:
             for key, value in updates.items():
                 setattr(profile, key, value)
