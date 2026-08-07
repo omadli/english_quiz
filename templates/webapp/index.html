@@ -1326,8 +1326,14 @@
     }
 
     const _view = new URLSearchParams(location.search).get("view");
-    if (initData) apiProfile("GET").catch(() => {});  // warm `myVoice` before the first tap
-    loadLearned(() => {
+    // Boot gate: learned set + settings load in parallel, first render waits for both
+    // so the first speaker tap already knows the chosen voice. Both are capped —
+    // a hung request must never leave the app on a blank screen.
+    const _learned = new Promise((done) => loadLearned(done));
+    const _prof = initData
+      ? Promise.race([apiProfile("GET").catch(() => {}), new Promise((r) => setTimeout(r, 1200))])
+      : Promise.resolve();
+    Promise.all([_learned, _prof]).then(() => {
       if (inTelegram && _view === "exam") { setTab("today", false); showExam(); }
       else setTab(inTelegram && _view === "today" ? "today" : "books");
     });

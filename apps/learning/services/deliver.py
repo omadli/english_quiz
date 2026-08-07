@@ -54,7 +54,9 @@ def _debt_sessions(user_id: int, date) -> list[DailySession]:
 
 
 def _debt_words(sessions: list[DailySession], limit: int) -> list:
-    """Unfinished words to re-deliver, oldest missed day first."""
+    """Unfinished words to re-deliver, oldest missed day first.
+    ponytail: one session's worth per paused day — the tail rides SRS review
+    (the sweep pushes missed words back to `next_review`), so nothing is lost."""
     words, seen = [], set()
     for session in reversed(sessions):
         for sw in session.session_words.select_related("word__unit__book").order_by("order"):
@@ -172,4 +174,10 @@ def today_session_payload(user_id: int):
         if profile.audio_enabled
         else None
     )
-    return _word_list_caption(words), audio
+    caption = _word_list_caption(words)
+    # Same header the morning delivery used — otherwise re-opening the task on a
+    # paused day just shows yesterday's words with no explanation.
+    debt = _debt_sessions(user_id, session.date)
+    if len(debt) >= DEBT_LIMIT:
+        caption = _DEBT_CAPTION.format(count=len(debt)) + caption
+    return caption, audio

@@ -70,6 +70,20 @@ def test_two_missed_exams_pause_new_words_until_one_is_taken(learner):
     assert learner.learning_profile.current_word_order == 9
 
 
+def test_reopening_the_task_on_a_paused_day_keeps_the_explanation(learner):
+    """'📅 Bugungi vazifa' must say WHY the words repeat, not silently re-list them."""
+    day1 = datetime.date(2026, 8, 1)
+    _deliver(learner, day1)
+    _deliver(learner, day1 + datetime.timedelta(days=1))
+    paused_day = day1 + datetime.timedelta(days=2)
+    _deliver(learner, paused_day)
+
+    with patch.object(deliver_mod, "_local_date", return_value=paused_day), \
+         patch.object(deliver_mod, "build_daily_audio", return_value=b"AUD"):
+        caption, _audio = deliver_mod.today_session_payload(learner.id)
+    assert "to'xtatildi" in caption
+
+
 def test_missed_day_still_counts_after_the_sweep_marks_it_missed(learner):
     """MISSED is not COMPLETED — a swept day must keep holding the gate shut."""
     day1 = datetime.date(2026, 8, 1)
