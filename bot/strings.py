@@ -202,3 +202,14 @@ INLINE_NONE_MSG = "Menda hali ulashish uchun test yo'q 🤷"
 BTN_AUDIO = "🔊 Audio"
 AUDIO_PREPARING = "🎧 Audio tayyorlanmoqda..."
 AUDIO_FAILED = "😔 Audio hozircha tayyorlab bo'lmadi. Keyinroq urinib ko'ring."
+
+ADMIN_STATS = (
+    "🛠 <b>Admin panel</b>\n\n"
+    "📅 <b>Bugun</b>\n"
+    "· Yangi: <b>{today_new}</b>\n"
+    "· Faol: <b>{today_active}</b>\n"
+    "· Imtihon: <b>{today_completed}</b> topshirdi, <b>{today_passed}</b> o'tdi\n\n"
+    "👥 <b>Jami</b>\n"
+    "· Foydalanuvchi: <b>{users}</b> (faol: <b>{active}</b>)\n"
+    "· Pauzada: <b>{paused}</b> · Bloklagan: <b>{blocked}</b>"
+)
