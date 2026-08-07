@@ -176,13 +176,32 @@
     }
     // Real TTS pronunciation (edge-tts, cached) — browser speechSynthesis is
     // unreliable in the Telegram in-app browser. Falls back to it on any error.
+    // The voice MUST be the one picked in settings; without it the server serves
+    // its own default and every clip sounds like a different model.
+    let myVoice = "";
+    const wordAudioUrl = (id) =>
+      `/webapp/api/word-audio/${id}/` + (myVoice ? `?voice=${encodeURIComponent(myVoice)}` : "");
     let _wordAudio = null;
     function playWord(wordId, fallbackText) {
       try { if (_wordAudio) _wordAudio.pause(); } catch (e) {}
-      const a = new Audio(`/webapp/api/word-audio/${wordId}/`);
+      const a = new Audio(wordAudioUrl(wordId));
       _wordAudio = a;
       a.addEventListener("error", () => speak(fallbackText));
       a.play().catch(() => speak(fallbackText));
+    }
+    // Whole list back-to-back, same voice (pausing breaks the chain: no "ended").
+    function playWords(words) {
+      try { if (_wordAudio) _wordAudio.pause(); } catch (e) {}
+      let k = 0;
+      const next = () => {
+        if (k >= words.length) return;
+        const a = new Audio(wordAudioUrl(words[k++].id));
+        _wordAudio = a;
+        a.addEventListener("ended", next);
+        a.addEventListener("error", next);
+        a.play().catch(next);
+      };
+      next();
     }
 
     // Navigation: one back action driving BOTH the in-app header button (works
@@ -518,14 +537,7 @@
          </div>` +
         makeupCard + examBtn + testoutBtn + words.map(wordCard).join(""));
       bindWordCards();
-      document.getElementById("t-play").addEventListener("click", () => {
-        try { speechSynthesis.cancel(); } catch (e) {}
-        words.forEach((w) => {
-          const u = new SpeechSynthesisUtterance(w.en);
-          u.lang = "en-GB"; u.rate = 0.95;
-          speechSynthesis.speak(u);
-        });
-      });
+      document.getElementById("t-play").addEventListener("click", () => playWords(words));
       if (todayExam) document.getElementById("t-exam").addEventListener("click", () => showExam(todayExam));
       if (makeupExam) document.getElementById("t-makeup").addEventListener("click", () => showExam(makeupExam));
       document.getElementById("t-testout").addEventListener("click", () => showTestoutPicker());
@@ -733,8 +745,13 @@
         body: body ? JSON.stringify(body) : undefined,
       });
       if (!res.ok) throw new Error(res.status);
-      return res.json();
+      return applyProfile(await res.json());
     }
+    // Single source of the user's settings — every read/write refreshes `myVoice`,
+    // so audio follows the picker immediately (no reload).
+    let profCache = null;
+    function applyProfile(s) { profCache = s; myVoice = s.en_voice || ""; return s; }
+    async function profileSettings() { return profCache || apiProfile("GET"); }
 
     function settingsHTML(s) {
       const days = WD.map((d, i) =>
@@ -830,7 +847,7 @@
       const hint = `<p class="text-center text-xs text-muted">O'quv sozlamalari botda: <b>/settings</b> ⚙️</p>`;
       if (!initData) { box.innerHTML = hint; return; }
       try {
-        const s = await apiProfile("GET");
+        const s = await profileSettings();
         box.innerHTML = settingsHTML(s);
         bindSettings(s);
       } catch (e) {
@@ -1143,7 +1160,7 @@
              <div class="text-xs text-muted mt-3">Tugmani bosib, so'zni ayting</div>
            </div>
            <p id="spk-res" class="text-sm min-h-[1.5em]"></p>`);
-        document.getElementById("spk-hear").addEventListener("click", () => speak(w.en));
+        document.getElementById("spk-hear").addEventListener("click", () => playWord(w.id, w.en));
         const mic = document.getElementById("spk-mic"), res = document.getElementById("spk-res");
         let busy = false;
         mic.addEventListener("click", () => {
@@ -1284,11 +1301,15 @@
     });
 
     // ---- tab bar -----------------------------------------------------------
-    function setTab(next) {
+    // `render:false` = highlight the tab only. The exam deep-link needs it: showToday()
+    // is async, so rendering it alongside showExam() let its awaits land last and
+    // overwrite the exam with the today page (a question flashed, then vanished).
+    function setTab(next, render = true) {
       tab = next; searchActive = false; searchEl.value = "";
       searchbarEl.style.display = next === "books" ? "" : "none";
       document.querySelectorAll(".js-tab").forEach((el) =>
         el.classList.toggle("text-accent", el.dataset.tab === next) || el.classList.toggle("text-muted", el.dataset.tab !== next));
+      if (!render) return;
       if (next === "books") showBooks();
       else if (next === "today") showToday();
       else if (next === "games") showGamesHome();
@@ -1305,8 +1326,9 @@
     }
 
     const _view = new URLSearchParams(location.search).get("view");
+    if (initData) apiProfile("GET").catch(() => {});  // warm `myVoice` before the first tap
     loadLearned(() => {
-      if (inTelegram && _view === "exam") { setTab("today"); showExam(); }
+      if (inTelegram && _view === "exam") { setTab("today", false); showExam(); }
       else setTab(inTelegram && _view === "today" ? "today" : "books");
     });
   </script>

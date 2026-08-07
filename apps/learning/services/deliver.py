@@ -27,6 +27,46 @@ def _word_list_caption(words) -> str:
     return "\n".join(lines)
 
 
+DEBT_LIMIT = 2  # unfinished exams in a row → no new words until one is taken
+_DEBT_SCAN = 10  # how far back to look; we only need to know if the run reaches the limit
+_DEBT_CAPTION = (
+    "⏸ <b>Yangi so'zlar to'xtatildi</b>\n"
+    "{count} kunlik imtihon topshirilmagan. Yangi unitga o'tishdan oldin "
+    "quyidagi so'zlardan imtihon topshiring 👇\n\n"
+)
+
+
+def _debt_sessions(user_id: int, date) -> list[DailySession]:
+    """The run of most-recent past days the user never finished — newest first,
+    stopping at the first completed day, so ONE exam clears the whole streak
+    (counting every unfinished day instead would lock the learner out forever,
+    since the sweep leaves old days MISSED permanently). Days that never got
+    words (delivery failed) are skipped, not counted."""
+    out = []
+    for session in DailySession.objects.filter(user_id=user_id, date__lt=date).order_by("-date")[
+        :_DEBT_SCAN
+    ]:
+        if session.status == DailySession.Status.COMPLETED:
+            break
+        if session.words.exists():
+            out.append(session)
+    return out
+
+
+def _debt_words(sessions: list[DailySession], limit: int) -> list:
+    """Unfinished words to re-deliver, oldest missed day first."""
+    words, seen = [], set()
+    for session in reversed(sessions):
+        for sw in session.session_words.select_related("word__unit__book").order_by("order"):
+            if sw.word_id in seen:
+                continue
+            seen.add(sw.word_id)
+            words.append(sw.word)
+            if len(words) >= limit:
+                return words
+    return words
+
+
 def _webapp_today_url() -> str | None:
     base = dj_settings.WEBAPP_URL
     if not base:
@@ -55,7 +95,15 @@ def run_delivery(user_id: int) -> DailySession | None:
     if session.status == DailySession.Status.DELIVERED:
         return None
 
-    words = next_words(profile, profile.words_per_session)
+    # Missed the exam DEBT_LIMIT days running? Re-deliver those words instead of new
+    # ones and freeze the position — the learner catches up before moving on.
+    debt = _debt_sessions(user_id, date)
+    paused = len(debt) >= DEBT_LIMIT
+    words = (
+        _debt_words(debt, profile.words_per_session)
+        if paused
+        else next_words(profile, profile.words_per_session)
+    )
     if not words:
         # Course finished — nothing left to deliver; leave the session pending.
         return None
@@ -71,14 +119,18 @@ def run_delivery(user_id: int) -> DailySession | None:
         if profile.audio_enabled
         else None
     )
+    caption = _word_list_caption(words)
+    if paused:
+        caption = _DEBT_CAPTION.format(count=len(debt)) + caption
     try:
-        send_daily(account.telegram_id, _word_list_caption(words), audio, _webapp_today_url())
+        send_daily(account.telegram_id, caption, audio, _webapp_today_url())
     except TelegramForbiddenError:
         account.blocked_bot = True
         account.save(update_fields=["blocked_bot", "updated_at"])
         return None
 
-    advance_position(profile, words[-1])
+    if not paused:
+        advance_position(profile, words[-1])
     session.status = DailySession.Status.DELIVERED
     session.delivered_at = timezone.now()
     session.save(update_fields=["status", "delivered_at", "updated_at"])
