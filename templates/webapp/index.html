@@ -580,10 +580,13 @@
         try { r = await submitExam(exam.session_id, answers); } catch (e) { return message("Yuborishda xatolik. Qaytadan urining."); }
         const lateNote = r.late
           ? `<p class="text-sm text-amber-300 font-semibold">⏳ Kechagi qarzdorlik yopildi — o'sha kun hisobga olindi.</p>` : "";
+        // Failing holds back the next unit — say so here, not only in the bot report.
+        const failNote = r.passed === false
+          ? `<p class="text-sm text-amber-300 font-semibold">⚠️ O'tish uchun ${r.pass_pct}% kerak — bu so'zlar yana takrorlanadi.</p>` : "";
         setContent("px-4 py-12 pb-24 text-center space-y-3",
-          `<div class="text-6xl a-pop">${r.late ? "⏳" : "🏁"}</div>
+          `<div class="text-6xl a-pop">${r.passed === false ? "📚" : (r.late ? "⏳" : "🏁")}</div>
            <div class="text-3xl font-black tracking-tight">${r.score}<span class="text-muted text-xl">/${r.total}</span></div>
-           ${lateNote}
+           ${failNote}${lateNote}
            <p class="text-sm text-muted">Imtihon yakunlandi — to'liq natija botga yuborildi.</p>
            <button id="ex-done" class="mt-3 rounded-2xl bg-accent text-accent-ink font-semibold px-7 py-3 active:scale-95 transition">Yopish</button>`);
         document.getElementById("ex-done").addEventListener("click", () => setTab("today"));

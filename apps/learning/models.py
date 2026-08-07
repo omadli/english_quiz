@@ -89,6 +89,20 @@ class DailySession(TimeStampedModel):
             models.UniqueConstraint(fields=["user", "date"], name="uniq_user_daily_session")
         ]
 
+    @property
+    def passed(self) -> bool:
+        """Did this day's exam clear the bar? Deliberately NOT `status == COMPLETED`:
+        every exam finalizes as COMPLETED whatever the score — the Mini App on
+        submit, the poll exam automatically when its window closes. Only the score
+        says whether the learner actually knows the words, and it reads the same in
+        both exam modes."""
+        total = self.total or 0
+        return (
+            self.status == self.Status.COMPLETED
+            and total > 0
+            and (self.score or 0) / total >= settings.EXAM_PASS_RATIO
+        )
+
     def __str__(self) -> str:
         return f"DailySession(user={self.user_id}, {self.date})"
 

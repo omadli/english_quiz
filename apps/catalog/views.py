@@ -314,36 +314,16 @@ def _local_today(profile):
     return timezone.now().astimezone(ZoneInfo(profile.timezone)).date()
 
 
-def _exam_sessions(profile):
-    """(kind, session) for today's exam plus yesterday's makeup — both only if
-    still unfinished. Yesterday's is the missed-exam second chance: submitting it
-    marks that day COMPLETED, so the streak heals (finalize keys off session.date)."""
-    today = _local_today(profile)
-    yesterday = today - datetime.timedelta(days=1)
-    by_date = {
-        s.date: s
-        for s in DailySession.objects.filter(
-            user=profile.user, date__in=[today, yesterday]
-        ).exclude(status=DailySession.Status.COMPLETED)
-    }
-    out = []
-    if today in by_date:
-        out.append(("today", by_date[today]))
-    if yesterday in by_date:
-        out.append(("makeup", by_date[yesterday]))
-    return out
-
-
 @csrf_exempt  # auth is the initData HMAC, not a session cookie
 def api_exam(request):
     """Sectioned exams for the Mini App: today's + yesterday's makeup if unfinished."""
     profile = _profile_from_request(request)
     if profile is None:
         return JsonResponse({"error": "unauthorized"}, status=401)
-    from apps.learning.services.exam_app import build_exam
+    from apps.learning.services.exam_app import build_exam, open_exam_sessions
 
     exams = []
-    for kind, session in _exam_sessions(profile):
+    for kind, session in open_exam_sessions(profile):
         payload = build_exam(session, profile)
         if payload["sections"]:
             exams.append({

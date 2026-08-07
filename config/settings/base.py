@@ -125,6 +125,10 @@ WEBAPP_URL = env("WEBAPP_URL", default="")
 EXAM_WINDOW_MINUTES = env.int("EXAM_WINDOW_MINUTES", default=60)
 EXAM_REVIEW_CAP = env.int("EXAM_REVIEW_CAP", default=10)
 MISSED_SWEEP_HOUR = env.int("MISSED_SWEEP_HOUR", default=1)  # daily stale-session sweep
+# A day only counts as done (and unlocks the next words) at this score ratio.
+# MCQ sections alone are worth ~60-75% of an exam, so this is reachable without
+# the writing/speaking sections — raise it if learners are coasting.
+EXAM_PASS_RATIO = env.float("EXAM_PASS_RATIO", default=0.6)
 
 # Guardian reports & referral bot (Phase 4a)
 GUARDIAN_REPORT_HOUR = env.int("GUARDIAN_REPORT_HOUR", default=21)

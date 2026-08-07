@@ -92,7 +92,8 @@ def test_exam_submit_scores_by_session_id(client, settings):
         content_type="application/json", HTTP_X_TELEGRAM_INIT_DATA=_init(42),
     )
     assert r.status_code == 200
-    assert r.json() == {"score": 1, "total": 2, "late": False}
+    # 1/2 = 50% < EXAM_PASS_RATIO -> the day stays owed, and the app is told so.
+    assert r.json() == {"score": 1, "total": 2, "late": False, "passed": False, "pass_pct": 60}
     session.refresh_from_db()
     assert session.status == DailySession.Status.COMPLETED
     assert session.completed_late is False

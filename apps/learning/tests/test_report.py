@@ -36,6 +36,24 @@ def test_build_report_shows_score_and_wrong_words():
     assert "wrong" in text  # the wrongly-answered word is listed for review
 
 
+def test_report_warns_when_the_score_is_below_the_pass_bar():
+    """A failed day holds back the next unit — the learner must be told, in both
+    exam modes (this report is the one message every mode sends)."""
+    _, session = _session_with_answers()
+    with patch("apps.learning.services.report.send_text") as mock_send:
+        report_mod.finalize_exam(session)  # 1/2 = 50% < 60%
+    text = mock_send.call_args.args[1]
+    assert "60%" in text and "yana takrorlanadi" in text
+
+
+def test_report_congratulates_when_passed():
+    _, session = _session_with_answers()
+    ExamQuestion.objects.filter(daily_session=session).update(is_correct=True)
+    with patch("apps.learning.services.report.send_text") as mock_send:
+        report_mod.finalize_exam(session)  # 2/2
+    assert "yana takrorlanadi" not in mock_send.call_args.args[1]
+
+
 def test_finalize_exam_marks_completed_and_sends():
     from unittest.mock import patch
     user, session = _session_with_answers()

@@ -1,9 +1,10 @@
-"""The pacing gate: two exams missed in a row stops new words until one is taken."""
+"""The pacing gate: two exams failed/skipped in a row stop new words until one is passed."""
 
 import datetime
 from unittest.mock import patch
 
 import pytest
+from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
 from apps.catalog.models import Book, Unit, Word
@@ -37,59 +38,112 @@ def _deliver(user, day):
     return session, send
 
 
+def _offer(session):
+    """What the evening dispatcher does: the exam was actually put in front of them."""
+    DailySession.objects.filter(id=session.id).update(exam_stage=2)
+
+
+def _submit(session, score, total=3):
+    """What finalize_exam does — COMPLETED whatever the score."""
+    DailySession.objects.filter(id=session.id).update(
+        status=DailySession.Status.COMPLETED, score=score, total=total,
+        completed_at=timezone.now(),
+    )
+
+
+def _skipped(user, day):
+    """A delivered day whose exam was offered and then ignored."""
+    session, _ = _deliver(user, day)
+    _offer(session)
+    return session
+
+
 def _words(session):
     return list(session.words.order_by("order").values_list("en", flat=True))
 
 
-def test_two_missed_exams_pause_new_words_until_one_is_taken(learner):
-    day1 = datetime.date(2026, 8, 1)
-    day = lambda n: day1 + datetime.timedelta(days=n - 1)  # noqa: E731
+def _day(n):
+    return datetime.date(2026, 8, 1) + datetime.timedelta(days=n - 1)
 
-    s1, _ = _deliver(learner, day(1))
-    assert _words(s1) == ["w1", "w2", "w3"]
-    s2, _ = _deliver(learner, day(2))
-    assert _words(s2) == ["w4", "w5", "w6"]  # one miss is still fine — makeup window
+
+def test_two_skipped_exams_pause_new_words_until_one_is_passed(learner):
+    assert _words(_skipped(learner, _day(1))) == ["w1", "w2", "w3"]
+    assert _words(_skipped(learner, _day(2))) == ["w4", "w5", "w6"]  # one miss = makeup window
     learner.learning_profile.refresh_from_db()
     assert learner.learning_profile.current_word_order == 6
 
-    # Day 3: days 1 & 2 both unfinished -> paused, old words back, pointer frozen.
-    s3, send3 = _deliver(learner, day(3))
+    # Day 3: days 1 & 2 both owed -> paused, old words back, pointer frozen.
+    s3, send3 = _deliver(learner, _day(3))
     assert _words(s3) == ["w1", "w2", "w3"]  # oldest debt first
     assert "to'xtatildi" in send3.call_args.args[1]
     learner.learning_profile.refresh_from_db()
     assert learner.learning_profile.current_word_order == 6  # did NOT advance
 
-    # Taking one exam clears the streak.
-    s3.status = DailySession.Status.COMPLETED
-    s3.save(update_fields=["status"])
+    _submit(s3, score=3)  # passed
 
-    s4, send4 = _deliver(learner, day(4))
+    s4, send4 = _deliver(learner, _day(4))
     assert _words(s4) == ["w7", "w8", "w9"]
     assert "to'xtatildi" not in send4.call_args.args[1]
     learner.learning_profile.refresh_from_db()
     assert learner.learning_profile.current_word_order == 9
 
 
+def test_submitting_without_passing_does_not_unlock(learner):
+    """Tapping through wrong answers finalizes the day — it must not open the next unit."""
+    _skipped(learner, _day(1))
+    _skipped(learner, _day(2))
+    s3, _ = _deliver(learner, _day(3))
+    _offer(s3)
+    _submit(s3, score=1)  # 1/3 = 33% < EXAM_PASS_RATIO
+
+    s4, send4 = _deliver(learner, _day(4))
+    assert _words(s4) == ["w1", "w2", "w3"]  # still owed
+    assert "to'xtatildi" in send4.call_args.args[1]
+    learner.learning_profile.refresh_from_db()
+    assert learner.learning_profile.current_word_order == 6
+
+
+def test_days_whose_exam_was_never_offered_are_not_held_against_the_learner(learner):
+    """Celery down / prompt never sent: the learner didn't skip anything."""
+    _deliver(learner, _day(1))  # delivered, but no exam_stage and no exam_sent_at
+    _deliver(learner, _day(2))
+
+    s3, send3 = _deliver(learner, _day(3))
+    assert _words(s3) == ["w7", "w8", "w9"]
+    assert "to'xtatildi" not in send3.call_args.args[1]
+
+
+def test_poll_exam_auto_finalized_at_zero_still_counts_as_missed(learner):
+    """No Mini App: run_exam sets EXAM_SENT and finalize_due_exams closes the day at
+    score 0 even if every poll was ignored. That must not read as 'done'."""
+    for n in (1, 2):
+        session, _ = _deliver(learner, _day(n))
+        DailySession.objects.filter(id=session.id).update(
+            status=DailySession.Status.COMPLETED, score=0, total=6,
+            exam_sent_at=timezone.now(),
+        )
+
+    s3, _ = _deliver(learner, _day(3))
+    assert _words(s3) == ["w1", "w2", "w3"]
+
+
 def test_reopening_the_task_on_a_paused_day_keeps_the_explanation(learner):
     """'📅 Bugungi vazifa' must say WHY the words repeat, not silently re-list them."""
-    day1 = datetime.date(2026, 8, 1)
-    _deliver(learner, day1)
-    _deliver(learner, day1 + datetime.timedelta(days=1))
-    paused_day = day1 + datetime.timedelta(days=2)
-    _deliver(learner, paused_day)
+    _skipped(learner, _day(1))
+    _skipped(learner, _day(2))
+    _deliver(learner, _day(3))
 
-    with patch.object(deliver_mod, "_local_date", return_value=paused_day), \
+    with patch.object(deliver_mod, "_local_date", return_value=_day(3)), \
          patch.object(deliver_mod, "build_daily_audio", return_value=b"AUD"):
         caption, _audio = deliver_mod.today_session_payload(learner.id)
     assert "to'xtatildi" in caption
 
 
 def test_missed_day_still_counts_after_the_sweep_marks_it_missed(learner):
-    """MISSED is not COMPLETED — a swept day must keep holding the gate shut."""
-    day1 = datetime.date(2026, 8, 1)
-    s1, _ = _deliver(learner, day1)
-    s2, _ = _deliver(learner, day1 + datetime.timedelta(days=1))
+    """MISSED is not passed — a swept day must keep holding the gate shut."""
+    s1 = _skipped(learner, _day(1))
+    _skipped(learner, _day(2))
     DailySession.objects.filter(id=s1.id).update(status=DailySession.Status.MISSED)
 
-    s3, _ = _deliver(learner, day1 + datetime.timedelta(days=2))
+    s3, _ = _deliver(learner, _day(3))
     assert _words(s3) == ["w1", "w2", "w3"]

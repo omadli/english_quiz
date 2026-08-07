@@ -74,14 +74,20 @@ def send_text(chat_id: int, text: str) -> None:
     asyncio.run(_run())
 
 
+def exam_webapp_markup(webapp_url: str | None) -> InlineKeyboardMarkup | None:
+    """The '▶️ Imtihonni boshlash' button — shared by the scheduled prompt and the
+    menu button so both open the same exam."""
+    if not webapp_url:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="▶️ Imtihonni boshlash", web_app=WebAppInfo(url=webapp_url))
+    ]])
+
+
 def send_exam_prompt(chat_id: int, text: str, webapp_url: str | None = None) -> None:
     """Exam reminder/start-gate: a message + a '▶️ Imtihonni boshlash' WebApp button
     (opens the sectioned Mini App exam) instead of dumping quiz polls."""
-    markup = None
-    if webapp_url:
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="▶️ Imtihonni boshlash", web_app=WebAppInfo(url=webapp_url))
-        ]])
+    markup = exam_webapp_markup(webapp_url)
 
     async def _run() -> None:
         bot = _make_bot()

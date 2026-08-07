@@ -1,6 +1,7 @@
 import logging
 
 from aiogram.exceptions import TelegramForbiddenError
+from django.conf import settings
 from django.utils import timezone
 
 from apps.learning.models import DailySession, ExamQuestion
@@ -31,7 +32,16 @@ def build_report(session: DailySession) -> str:
         lines.append("🔁 Takrorlang: " + ", ".join(wrong_words))
     if unanswered:
         lines.append(f"⏭ Javob berilmadi: {unanswered} ta")
-    lines.append("Barakalla, shu tarzda davom eting! 💪")
+    if not session.passed:
+        # The pacing gate keys off this, so never let a fail pass silently —
+        # otherwise the learner just finds their words repeating with no reason.
+        pct = round(settings.EXAM_PASS_RATIO * 100)
+        lines.append(
+            f"⚠️ O'tish uchun <b>{pct}%</b> kerak — bu so'zlar yana takrorlanadi. "
+            "Yangi unit shundan keyin ochiladi."
+        )
+    else:
+        lines.append("Barakalla, shu tarzda davom eting! 💪")
     return "\n".join(lines)
 
 

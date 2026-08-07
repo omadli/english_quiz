@@ -31,25 +31,33 @@ async def test_menu_today_no_session_says_none(mock_items):
     assert daily.strings.TODAY_NONE in said
 
 
-@patch("bot.handlers.daily._countdown_then_run", new_callable=AsyncMock)
-@patch("bot.handlers.daily.build_questions")
-@patch("bot.handlers.daily.today_session_words")
-async def test_menu_exam_runs_quiz_on_today_words(mock_words, mock_build, mock_run):
-    mock_words.return_value = [MagicMock()]
-    mock_build.return_value = [
-        {"prompt": "a", "options": ["a", "b"], "correct_option": 0, "explanation": "x"}
-    ]
+@patch("bot.handlers.daily._has_open_exam", return_value=True)
+@patch("bot.handlers.daily.exam_webapp_url", return_value="https://x/webapp/?view=exam")
+async def test_menu_exam_opens_the_exam_that_counts(mock_url, mock_open):
+    """Not a practice quiz — the Mini App exam, the only one that finalizes the day."""
     message = AsyncMock()
     message.chat.id = 555
     await daily.menu_exam(message, user=MagicMock(id=1))
-    mock_run.assert_awaited_once()
+    markup = message.answer.call_args.kwargs["reply_markup"]
+    assert "view=exam" in markup.inline_keyboard[0][0].web_app.url
 
 
-@patch("bot.handlers.daily.today_session_words", return_value=[])
-async def test_menu_exam_no_words_says_none(mock_words):
+@patch("bot.handlers.daily._has_open_exam", return_value=False)
+@patch("bot.handlers.daily.exam_webapp_url", return_value="https://x/webapp/?view=exam")
+async def test_menu_exam_says_none_when_nothing_is_open(mock_url, mock_open):
     message = AsyncMock()
     await daily.menu_exam(message, user=MagicMock(id=1))
-    assert daily.strings.TODAY_NONE in message.answer.call_args.args
+    assert daily.strings.EXAM_NONE_OPEN in message.answer.call_args.args
+
+
+@patch("bot.handlers.daily.run_exam", return_value=MagicMock())
+@patch("bot.handlers.daily.exam_webapp_url", return_value=None)
+async def test_menu_exam_falls_back_to_the_poll_exam(mock_url, mock_run):
+    """Without a Mini App the counting exam is the poll one — still not a practice quiz."""
+    message = AsyncMock()
+    await daily.menu_exam(message, user=MagicMock(id=7))
+    mock_run.assert_called_once_with(7)
+    message.answer.assert_not_awaited()
 
 
 @pytest.mark.django_db(transaction=True)

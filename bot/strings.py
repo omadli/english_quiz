@@ -87,6 +87,10 @@ NUDGE_STUDY = "📚 So'zlarni takrorlayapsizmi? Kechqurun imtihon bor — tayyor
 NUDGE_PRE_EXAM = "⏰ Imtihon vaqti yaqinlashdi! Tayyor bo'lsangiz — boshlang. 📝"
 EXAM_PROMPT = "🎯 <b>Kechki imtihon tayyor!</b>\nBo'limlar: Test · Yozish · Tinglash. Tayyormisiz?"
 EXAM_REMINDER_POST = "⌛️ Imtihon hali topshirilmadi — sizni kutmoqda. Hoziroq boshlang! 🎯"
+EXAM_NONE_OPEN = (
+    "✅ Hozircha topshiriladigan imtihon yo'q — bugungisi topshirilgan yoki so'zlar "
+    "hali kelmagan. 🌅\nMashq qilmoqchi bo'lsangiz: 🧠 Test"
+)
 NUDGE_STREAK = "🔥 <b>{streak} kunlik streak!</b> Zo'r ketyapsiz, barakalla! 🎉"
 MISSED_ABANDONED = (
     "⏳ Siz {count} kunlik imtihonni o'tkazib yubordingiz. O'sha so'zlar yo'qolmadi — "

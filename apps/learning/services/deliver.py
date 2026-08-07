@@ -27,28 +27,40 @@ def _word_list_caption(words) -> str:
     return "\n".join(lines)
 
 
-DEBT_LIMIT = 2  # unfinished exams in a row → no new words until one is taken
+DEBT_LIMIT = 2  # failed/skipped exams in a row → no new words until one is passed
 _DEBT_SCAN = 10  # how far back to look; we only need to know if the run reaches the limit
 _DEBT_CAPTION = (
     "⏸ <b>Yangi so'zlar to'xtatildi</b>\n"
-    "{count} kunlik imtihon topshirilmagan. Yangi unitga o'tishdan oldin "
-    "quyidagi so'zlardan imtihon topshiring 👇\n\n"
+    "{count} kunlik imtihon topshirilmagan (yoki o'talmagan). Yangi unitga o'tish uchun "
+    "quyidagi so'zlardan imtihonda kamida <b>{pct}%</b> to'plang 👇\n\n"
 )
 
 
+def _pause_header(count: int) -> str:
+    return _DEBT_CAPTION.format(count=count, pct=round(dj_settings.EXAM_PASS_RATIO * 100))
+
+
+def _offered(session: DailySession) -> bool:
+    """Was the exam actually put in front of the learner? `exam_stage >= 2` is the
+    Mini App start-gate prompt, `exam_sent_at` the poll exam. A day the dispatcher
+    never reached (celery down, bot blocked) is nobody's fault — it must not be
+    held against them."""
+    return session.exam_stage >= 2 or session.exam_sent_at is not None
+
+
 def _debt_sessions(user_id: int, date) -> list[DailySession]:
-    """The run of most-recent past days the user never finished — newest first,
-    stopping at the first completed day, so ONE exam clears the whole streak
-    (counting every unfinished day instead would lock the learner out forever,
-    since the sweep leaves old days MISSED permanently). Days that never got
-    words (delivery failed) are skipped, not counted."""
+    """The run of most-recent past days still owed — newest first, stopping at the
+    first PASSED day, so clearing the bar once ends the streak (counting every
+    unpassed day instead would lock the learner out forever, since the sweep
+    leaves old days MISSED permanently). Days with no words, or whose exam was
+    never offered, are skipped without breaking the run."""
     out = []
     for session in DailySession.objects.filter(user_id=user_id, date__lt=date).order_by("-date")[
         :_DEBT_SCAN
     ]:
-        if session.status == DailySession.Status.COMPLETED:
+        if session.passed:
             break
-        if session.words.exists():
+        if _offered(session) and session.words.exists():
             out.append(session)
     return out
 
@@ -123,7 +135,7 @@ def run_delivery(user_id: int) -> DailySession | None:
     )
     caption = _word_list_caption(words)
     if paused:
-        caption = _DEBT_CAPTION.format(count=len(debt)) + caption
+        caption = _pause_header(len(debt)) + caption
     try:
         send_daily(account.telegram_id, caption, audio, _webapp_today_url())
     except TelegramForbiddenError:
@@ -179,5 +191,5 @@ def today_session_payload(user_id: int):
     # paused day just shows yesterday's words with no explanation.
     debt = _debt_sessions(user_id, session.date)
     if len(debt) >= DEBT_LIMIT:
-        caption = _DEBT_CAPTION.format(count=len(debt)) + caption
+        caption = _pause_header(len(debt)) + caption
     return caption, audio

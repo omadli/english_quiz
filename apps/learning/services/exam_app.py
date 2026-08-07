@@ -6,7 +6,9 @@ per word) and `finalize_exam` so streaks/dashboards/reports/leaderboard stay
 consistent with the bot-poll exam.
 """
 
+import datetime
 import random
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.utils import timezone
@@ -37,6 +39,29 @@ def _mcq(word: Word, field: str) -> list[str]:
     opts = [getattr(word, field), *_distractors(word, field, 3)]
     random.shuffle(opts)
     return opts
+
+
+def open_exam_sessions(profile) -> list[tuple[str, DailySession]]:
+    """(kind, session) for today's exam plus yesterday's makeup — both only if
+    still unfinished. Yesterday's is the missed-exam second chance: submitting it
+    marks that day COMPLETED, so the streak heals (finalize keys off session.date).
+
+    Shared by the Mini App API and the bot's exam button so both agree on what
+    "you have an exam waiting" means."""
+    today = timezone.now().astimezone(ZoneInfo(profile.timezone)).date()
+    yesterday = today - datetime.timedelta(days=1)
+    by_date = {
+        s.date: s
+        for s in DailySession.objects.filter(
+            user=profile.user, date__in=[today, yesterday]
+        ).exclude(status=DailySession.Status.COMPLETED)
+    }
+    out = []
+    if today in by_date:
+        out.append(("today", by_date[today]))
+    if yesterday in by_date:
+        out.append(("makeup", by_date[yesterday]))
+    return out
 
 
 def build_exam(session: DailySession, profile) -> dict:
@@ -80,6 +105,17 @@ def build_exam(session: DailySession, profile) -> dict:
     return {"sections": sections}
 
 
+def _result(session: DailySession) -> dict:
+    """`passed` drives the pacing gate — the app must show it, or a learner whose
+    words repeat tomorrow has no idea why."""
+    return {
+        "score": session.score or 0,
+        "total": session.total or 0,
+        "passed": session.passed,
+        "pass_pct": round(settings.EXAM_PASS_RATIO * 100),
+    }
+
+
 def _check(word: Word, kind: str, answer: str) -> bool:
     target = _norm(getattr(word, _ANSWER_FIELD[kind]))
     got = _norm(answer)
@@ -93,7 +129,7 @@ def _check(word: Word, kind: str, answer: str) -> bool:
 def submit_exam(session: DailySession, answers: list[dict]) -> dict:
     """Grade the Mini App exam server-side, apply SM-2 per word, finalize the session."""
     if session.status == DailySession.Status.COMPLETED:
-        return {"score": session.score or 0, "total": session.total or 0, "already": True}
+        return {**_result(session), "already": True}
 
     words = {w.id: w for w in Word.objects.filter(id__in={a.get("word_id") for a in answers})}
     per_word: dict[int, list[bool]] = {}
@@ -126,4 +162,4 @@ def submit_exam(session: DailySession, answers: list[dict]) -> dict:
     session.save(update_fields=["total", "updated_at"])
     finalize_exam(session)  # recomputes score from is_correct + COMPLETED + report + streak
     session.refresh_from_db()
-    return {"score": session.score or 0, "total": session.total or 0}
+    return _result(session)

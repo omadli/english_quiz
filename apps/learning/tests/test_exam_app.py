@@ -64,7 +64,7 @@ def test_submit_exam_grades_finalizes_and_srs():
         {"word_id": words[2].id, "kind": "listening", "answer": "totally wrong"},  # wrong
     ]
     result = exam_app.submit_exam(session, answers)
-    assert result == {"score": 2, "total": 3}
+    assert result == {"score": 2, "total": 3, "passed": True, "pass_pct": 60}  # 67% >= 60%
     session.refresh_from_db()
     assert session.status == DailySession.Status.COMPLETED
     assert ExamQuestion.objects.filter(daily_session=session).count() == 3
