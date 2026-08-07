@@ -59,6 +59,7 @@ pytestmark = pytest.mark.django_db
 
 
 def _init_data(user: dict, token: str = TOKEN) -> str:
+    """`user` must carry first_name — aiogram's WebAppUser rejects it otherwise."""
     fields = {
         "auth_date": str(int(time.time())),
         "user": json.dumps(user, separators=(",", ":")),
@@ -92,7 +93,7 @@ def test_admin_from_request_accepts_init_data(rf, settings):
     settings.BOT_TOKEN = TOKEN
     settings.ADMIN_IDS = [111]
     _account(111)
-    request = rf.get("/panel/api/overview/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 111}))
+    request = rf.get("/panel/api/overview/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 111, "first_name": "Admin"}))
     assert admin_from_request(request).telegram_id == 111
 
 
@@ -100,7 +101,7 @@ def test_admin_from_request_rejects_non_admin_and_forgery(rf, settings):
     settings.BOT_TOKEN = TOKEN
     settings.ADMIN_IDS = [111]
     _account(222)
-    ok_sig_wrong_user = rf.get("/x/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 222}))
+    ok_sig_wrong_user = rf.get("/x/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 222, "first_name": "NotAdmin"}))
     assert admin_from_request(ok_sig_wrong_user) is None
     forged = rf.get("/x/", HTTP_X_TELEGRAM_INIT_DATA="user=%7B%22id%22%3A111%7D&hash=deadbeef")
     assert admin_from_request(forged) is None
