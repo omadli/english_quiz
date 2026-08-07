@@ -20,6 +20,7 @@ urlpatterns = [
     path("app/api/session/", accounts_views.api_session_init, name="session_init"),
     # Admin panel (/admin/ is Django's own) — one SPA for bot, Mini App and web.
     path("panel/api/overview/", adminpanel_views.api_overview, name="panel_overview"),
+    path("panel/api/users/", adminpanel_views.api_users, name="panel_users"),
     # Telegram Mini App (word browser) + its JSON data endpoints. The same page
     # is public at /kitoblar/ for logged-out web visitors (books/units/words/reader).
     path("webapp/", catalog_views.webapp_index, name="webapp"),

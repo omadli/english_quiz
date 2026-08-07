@@ -6,7 +6,7 @@ computed live — those are small, indexed counts."""
 import datetime
 
 from django.conf import settings
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
@@ -15,6 +15,7 @@ from apps.learning.models import DailySession, LearningProfile
 
 _PENDING = DailySession.Status.PENDING
 _COMPLETED = DailySession.Status.COMPLETED
+PAGE_SIZE = 50
 
 
 def _passed_q(qs):
@@ -55,4 +56,61 @@ def overview(days: int = 30) -> dict:
             "blocked": TelegramAccount.objects.filter(blocked_bot=True).count(),
         },
         "trend": trend,
+    }
+
+
+def user_list(q: str = "", status: str = "all", book: int | None = None, page: int = 1) -> dict:
+    """Server-side search + filter + pagination. At 50k learners the panel must
+    never pull the whole table."""
+    qs = LearningProfile.objects.select_related(
+        "user", "user__telegram", "current_book", "current_unit"
+    )
+    q = (q or "").strip()
+    if q:
+        cond = (
+            Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(user__telegram__username__icontains=q)
+        )
+        if q.isdigit():
+            cond |= Q(user__telegram__telegram_id=int(q))
+        qs = qs.filter(cond)
+    if status == "active":
+        qs = qs.filter(is_active=True, user__telegram__blocked_bot=False)
+    elif status == "blocked":
+        qs = qs.filter(user__telegram__blocked_bot=True)
+    elif status == "inactive":
+        qs = qs.filter(is_active=False)
+    elif status == "paused":
+        qs = qs.filter(
+            user__daily_sessions__date=timezone.localdate(),
+            user__daily_sessions__repeat=True,
+        )
+    if book is not None:
+        qs = qs.filter(current_book__number=book)
+
+    total = qs.count()
+    page = max(1, page)
+    start = (page - 1) * PAGE_SIZE
+    rows = [
+        {
+            "id": p.user_id,
+            "name": p.user.full_name,
+            "username": getattr(p.user.telegram, "username", ""),
+            "telegram_id": getattr(p.user.telegram, "telegram_id", None),
+            "blocked": getattr(p.user.telegram, "blocked_bot", False),
+            "is_active": p.is_active,
+            "onboarded": p.onboarded,
+            "book": p.current_book.number if p.current_book else None,
+            "unit": p.current_unit.number if p.current_unit else None,
+            "words_per_session": p.words_per_session,
+            "joined": p.user.date_joined.date().isoformat(),
+        }
+        for p in qs.order_by("-user__date_joined")[start:start + PAGE_SIZE]
+    ]
+    return {
+        "results": rows,
+        "total": total,
+        "page": page,
+        "pages": max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
     }

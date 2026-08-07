@@ -21,7 +21,27 @@ def admin_required(view):
     return wrapper
 
 
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 @csrf_exempt  # auth is the initData HMAC or the session, not a CSRF token
 @admin_required
 def api_overview(request, account):
     return JsonResponse(stats.overview())
+
+
+@csrf_exempt
+@admin_required
+def api_users(request, account):
+    return JsonResponse(
+        stats.user_list(
+            q=request.GET.get("q", ""),
+            status=request.GET.get("status", "all"),
+            book=_int_or_none(request.GET.get("book")),
+            page=_int_or_none(request.GET.get("page")) or 1,
+        )
+    )
