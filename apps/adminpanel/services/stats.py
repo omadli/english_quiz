@@ -6,12 +6,13 @@ computed live — those are small, indexed counts."""
 import datetime
 
 from django.conf import settings
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
 from apps.adminpanel.models import DailyStat
 from apps.learning.models import DailySession, LearningProfile
+from apps.quiz.models import GroupQuizSession
 
 _PENDING = DailySession.Status.PENDING
 _COMPLETED = DailySession.Status.COMPLETED
@@ -179,3 +180,47 @@ def user_detail(user_id: int) -> dict | None:
         "today_words": today_words,
         "dashboard": build_dashboard(user),
     }
+
+
+def group_quizzes(page: int = 1) -> dict:
+    qs = GroupQuizSession.objects.select_related("book").annotate(n=Count("participants"))
+    total = qs.count()
+    page = max(1, page)
+    start = (page - 1) * PAGE_SIZE
+    rows = []
+    for session in qs.order_by("-created_at")[start:start + PAGE_SIZE]:
+        top = session.participants.order_by("-correct_count", "total_time").first()
+        rows.append({
+            "id": session.id,
+            "chat_id": session.chat_id,
+            "book": session.book.number if session.book else None,
+            "status": session.status,
+            "questions": session.question_count,
+            "participants": session.n,
+            "top": top.full_name if top else "",
+            "created": session.created_at.date().isoformat(),
+        })
+    return {
+        "results": rows, "total": total, "page": page,
+        "pages": max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE),
+    }
+
+
+def word_stats() -> dict:
+    from apps.learning.models import ExamQuestion
+
+    hardest = [
+        {"en": r["word__en"], "uz": r["word__uz"], "wrong": r["wrong"]}
+        for r in ExamQuestion.objects.filter(is_correct=False)
+        .values("word__en", "word__uz")
+        .annotate(wrong=Count("id"))
+        .order_by("-wrong")[:20]
+    ]
+    by_unit = [
+        {"book": r["current_book__number"], "unit": r["current_unit__number"], "learners": r["n"]}
+        for r in LearningProfile.objects.filter(current_unit__isnull=False)
+        .values("current_book__number", "current_unit__number")
+        .annotate(n=Count("id"))
+        .order_by("current_book__number", "current_unit__number")
+    ]
+    return {"hardest": hardest, "by_unit": by_unit}

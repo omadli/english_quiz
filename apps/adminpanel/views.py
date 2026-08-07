@@ -66,3 +66,15 @@ def api_users(request, account):
             page=_int_or_none(request.GET.get("page")) or 1,
         )
     )
+
+
+@csrf_exempt
+@admin_required
+def api_groups(request, account):
+    return JsonResponse(stats.group_quizzes(page=_int_or_none(request.GET.get("page")) or 1))
+
+
+@csrf_exempt
+@admin_required
+def api_words(request, account):
+    return JsonResponse(stats.word_stats())
