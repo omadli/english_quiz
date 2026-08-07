@@ -1,10 +1,11 @@
 import functools
+import json
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.services.adminauth import admin_from_request
-from apps.adminpanel.services import stats
+from apps.adminpanel.services import actions, stats
 
 
 def admin_required(view):
@@ -37,6 +38,17 @@ def api_overview(request, account):
 @csrf_exempt
 @admin_required
 def api_user_detail(request, account, user_id: int):
+    if request.method == "POST":
+        try:
+            payload = json.loads(request.body or b"{}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JsonResponse({"error": "bad json"}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({"error": "bad payload"}, status=400)
+        result = actions.apply_action(
+            account.telegram_id, user_id, payload.get("action", ""), payload.get("payload", {})
+        )
+        return JsonResponse(result, status=400 if "error" in result else 200)
     data = stats.user_detail(user_id)
     if data is None:
         return JsonResponse({"error": "not found"}, status=404)
