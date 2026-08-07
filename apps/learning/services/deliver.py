@@ -65,20 +65,28 @@ def _debt_sessions(user_id: int, date) -> list[DailySession]:
     return out
 
 
-def _debt_words(sessions: list[DailySession], limit: int) -> list:
-    """Unfinished words to re-deliver, oldest missed day first.
-    ponytail: one session's worth per paused day — the tail rides SRS review
-    (the sweep pushes missed words back to `next_review`), so nothing is lost."""
-    words, seen = [], set()
+def _debt_words(sessions: list[DailySession], limit: int, date) -> list:
+    """One session's worth of the words still owed, oldest missed day first.
+
+    The window ROTATES by day: two missed days at 10 words/day owe 20, and a
+    learner who stays stuck would otherwise be re-taught the same first 10 every
+    morning while the rest were never re-delivered at all. Stepping the start by
+    `limit` each day walks the whole backlog and wraps."""
+    pool, seen = [], set()
     for session in reversed(sessions):
         for sw in session.session_words.select_related("word__unit__book").order_by("order"):
-            if sw.word_id in seen:
-                continue
-            seen.add(sw.word_id)
-            words.append(sw.word)
-            if len(words) >= limit:
-                return words
-    return words
+            if sw.word_id not in seen:
+                seen.add(sw.word_id)
+                pool.append(sw.word)
+    if len(pool) <= limit:
+        return pool
+    start = (date.toordinal() * limit) % len(pool)
+    return [pool[(start + i) % len(pool)] for i in range(limit)]
+
+
+def is_paused(user_id: int, date) -> bool:
+    """Are new words on hold for this learner today? (Mini App banner + re-sends.)"""
+    return len(_debt_sessions(user_id, date)) >= DEBT_LIMIT
 
 
 def _webapp_today_url() -> str | None:
@@ -114,7 +122,7 @@ def run_delivery(user_id: int) -> DailySession | None:
     debt = _debt_sessions(user_id, date)
     paused = len(debt) >= DEBT_LIMIT
     words = (
-        _debt_words(debt, profile.words_per_session)
+        _debt_words(debt, profile.words_per_session, date)
         if paused
         else next_words(profile, profile.words_per_session)
     )

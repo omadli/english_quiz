@@ -20,7 +20,7 @@ UZ_VOICES: list[tuple[str, str]] = [
     ("uz-UZ-MadinaNeural", "Madina (ayol)"),
     ("uz-UZ-SardorNeural", "Sardor (erkak)"),
 ]
-_DEFAULT_VOICE = {"en": "en-US-AriaNeural", "uz": "uz-UZ-MadinaNeural"}
+DEFAULT_VOICE = {"en": "en-US-AriaNeural", "uz": "uz-UZ-MadinaNeural"}
 _LABELS = dict(EN_VOICES + UZ_VOICES)
 
 
@@ -51,7 +51,7 @@ class EdgeTTSProvider(TTSProvider):
     """Microsoft Edge online neural voices (free, no API key). Voice-aware."""
 
     def synthesize(self, text: str, lang: str = "en", voice: str | None = None) -> bytes:
-        voice = voice or _DEFAULT_VOICE.get(lang, _DEFAULT_VOICE["en"])
+        voice = voice or DEFAULT_VOICE.get(lang, DEFAULT_VOICE["en"])
         return asyncio.run(self._synth(text, voice))
 
     async def _synth(self, text: str, voice: str) -> bytes:

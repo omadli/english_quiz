@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.models import TelegramAccount
 from apps.catalog.models import Book, Unit, Word
-from apps.common.tts import EN_VOICES, UZ_VOICES
+from apps.common.tts import DEFAULT_VOICE, EN_VOICES, UZ_VOICES
 from apps.common.webapp_auth import parse_init_data
 from apps.learning.models import DailySession, LearnedWord, LearningProfile
 from apps.learning.services.dashboard import build_dashboard
@@ -105,16 +105,20 @@ def api_voice_sample(request):
 def api_word_audio(request, word_id: int):
     """Real TTS pronunciation of one word — for the Mini App listening section
     (browser speechSynthesis is unreliable in the Telegram in-app browser).
+    `lang=uz` reads the translation in the learner's Uzbek voice.
     Public like voice-sample: a word's pronunciation isn't sensitive."""
     from apps.learning.services.audio import word_audio
 
-    voice = request.GET.get("voice") or "en-US-AriaNeural"
-    if voice not in {v[0] for v in EN_VOICES}:
+    lang = request.GET.get("lang") or "en"
+    if lang not in ("en", "uz"):
+        return JsonResponse({"error": "bad lang"}, status=400)
+    voice = request.GET.get("voice") or DEFAULT_VOICE[lang]
+    if voice not in {v[0] for v in (EN_VOICES if lang == "en" else UZ_VOICES)}:
         return JsonResponse({"error": "bad voice"}, status=400)
     word = Word.objects.filter(id=word_id).first()
     if word is None:
         return JsonResponse({"error": "not found"}, status=404)
-    data = word_audio(word, voice)
+    data = word_audio(word, voice, lang)
     if not data:
         return JsonResponse({"error": "unavailable"}, status=503)
     resp = HttpResponse(data, content_type="audio/mpeg")
@@ -246,11 +250,16 @@ def api_today(request):
     words = [
         sw.word for sw in session.session_words.select_related("word__unit__book").order_by("order")
     ]
+    from apps.learning.services.deliver import is_paused
+
     return JsonResponse(
         {
             "status": session.status,
             # Completed != done: a below-the-bar score repeats tomorrow (pacing gate).
             "passed": session.passed,
+            # New words are on hold — the app must say so, or these look like today's
+            # fresh batch and the learner has no idea why they repeat.
+            "paused": is_paused(profile.user_id, today),
             "date": today.isoformat(),
             "words": [_word_payload(w, with_context=True) for w in words],
         }

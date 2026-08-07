@@ -26,3 +26,15 @@ def test_word_audio_uses_the_requested_voice(client, word):
 
 def test_word_audio_rejects_unknown_voice(client, word):
     assert client.get(f"/webapp/api/word-audio/{word.id}/?voice=nope").status_code == 400
+    # an EN voice is not valid for the Uzbek translation
+    bad = client.get(f"/webapp/api/word-audio/{word.id}/?lang=uz&voice=en-US-AriaNeural")
+    assert bad.status_code == 400
+    assert client.get(f"/webapp/api/word-audio/{word.id}/?lang=xx").status_code == 400
+
+
+def test_word_audio_speaks_the_uzbek_translation(client, word):
+    """Tapping the translation reads it in the learner's Uzbek voice."""
+    with patch("apps.learning.services.audio.word_audio", return_value=b"UZ") as synth:
+        r = client.get(f"/webapp/api/word-audio/{word.id}/?lang=uz&voice=uz-UZ-SardorNeural")
+    assert r.status_code == 200 and r.content == b"UZ"
+    assert synth.call_args.args[1:] == ("uz-UZ-SardorNeural", "uz")

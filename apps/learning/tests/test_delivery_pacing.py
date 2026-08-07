@@ -66,6 +66,15 @@ def _day(n):
     return datetime.date(2026, 8, 1) + datetime.timedelta(days=n - 1)
 
 
+OWED = {"w1", "w2", "w3", "w4", "w5", "w6"}  # what days 1-2 deliver at 3 words/day
+
+
+def _is_debt(session):
+    """Owed words, not new ones. Which slice of the backlog rotates by day."""
+    got = _words(session)
+    return len(got) == 3 and set(got) <= OWED
+
+
 def test_two_skipped_exams_pause_new_words_until_one_is_passed(learner):
     assert _words(_skipped(learner, _day(1))) == ["w1", "w2", "w3"]
     assert _words(_skipped(learner, _day(2))) == ["w4", "w5", "w6"]  # one miss = makeup window
@@ -74,7 +83,7 @@ def test_two_skipped_exams_pause_new_words_until_one_is_passed(learner):
 
     # Day 3: days 1 & 2 both owed -> paused, old words back, pointer frozen.
     s3, send3 = _deliver(learner, _day(3))
-    assert _words(s3) == ["w1", "w2", "w3"]  # oldest debt first
+    assert _is_debt(s3)
     assert "to'xtatildi" in send3.call_args.args[1]
     learner.learning_profile.refresh_from_db()
     assert learner.learning_profile.current_word_order == 6  # did NOT advance
@@ -97,7 +106,7 @@ def test_submitting_without_passing_does_not_unlock(learner):
     _submit(s3, score=1)  # 1/3 = 33% < EXAM_PASS_RATIO
 
     s4, send4 = _deliver(learner, _day(4))
-    assert _words(s4) == ["w1", "w2", "w3"]  # still owed
+    assert _is_debt(s4)  # still owed
     assert "to'xtatildi" in send4.call_args.args[1]
     learner.learning_profile.refresh_from_db()
     assert learner.learning_profile.current_word_order == 6
@@ -124,7 +133,36 @@ def test_poll_exam_auto_finalized_at_zero_still_counts_as_missed(learner):
         )
 
     s3, _ = _deliver(learner, _day(3))
-    assert _words(s3) == ["w1", "w2", "w3"]
+    assert _is_debt(s3)
+
+
+def test_stuck_learner_cycles_through_the_whole_backlog(learner):
+    """Two missed days owe 6 words but only 3 fit in a session. Re-sending the same
+    3 every morning would leave the other 3 never re-taught — the window rotates."""
+    _skipped(learner, _day(1))
+    _skipped(learner, _day(2))
+    seen = set()
+    for n in (3, 4):
+        session, _ = _deliver(learner, _day(n))
+        assert _is_debt(session)
+        seen |= set(_words(session))
+        _offer(session)  # still ignored -> stays paused
+    assert seen == OWED
+
+
+def test_the_paused_days_exam_is_built_from_the_owed_words(learner):
+    """End to end: pausing is only useful if the exam that day actually tests the
+    backlog — the gate and the exam builder must agree on the session's words."""
+    from apps.learning.services.exam_app import build_exam
+
+    _skipped(learner, _day(1))
+    _skipped(learner, _day(2))
+    session, _ = _deliver(learner, _day(3))
+
+    owed_ids = set(session.words.values_list("id", flat=True))
+    payload = build_exam(session, learner.learning_profile)
+    asked = {q["word_id"] for s in payload["sections"] for q in s["questions"]}
+    assert asked and asked <= owed_ids
 
 
 def test_reopening_the_task_on_a_paused_day_keeps_the_explanation(learner):
@@ -146,4 +184,4 @@ def test_missed_day_still_counts_after_the_sweep_marks_it_missed(learner):
     DailySession.objects.filter(id=s1.id).update(status=DailySession.Status.MISSED)
 
     s3, _ = _deliver(learner, _day(3))
-    assert _words(s3) == ["w1", "w2", "w3"]
+    assert _is_debt(s3)

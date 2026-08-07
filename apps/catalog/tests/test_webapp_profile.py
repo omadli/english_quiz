@@ -244,6 +244,7 @@ def test_api_today_returns_ordered_session_words(client, settings):
         "/webapp/api/today/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 555, "first_name": "Ali"})
     ).json()
     assert data["status"] == "completed" and data["passed"] is False
+    assert data["paused"] is False  # only one owed day so far
 
 
 def test_api_today_empty_without_session(client, settings):

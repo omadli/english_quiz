@@ -167,10 +167,10 @@
       if (!booksCache) booksCache = (await getJSON("api/books/")).books;
       return booksCache;
     }
-    function speak(text) {
+    function speak(text, lang) {
       if (!window.speechSynthesis) return;
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = "en-US";
+      u.lang = lang === "uz" ? "uz-UZ" : "en-US";
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     }
@@ -178,25 +178,38 @@
     // unreliable in the Telegram in-app browser. Falls back to it on any error.
     // The voice MUST be the one picked in settings; without it the server serves
     // its own default and every clip sounds like a different model.
-    let myVoice = "";
-    const wordAudioUrl = (id) =>
-      `/webapp/api/word-audio/${id}/` + (myVoice ? `?voice=${encodeURIComponent(myVoice)}` : "");
+    let myVoice = "", myVoiceUz = "";
+    function wordAudioUrl(id, lang) {
+      const v = lang === "uz" ? myVoiceUz : myVoice;
+      return `/webapp/api/word-audio/${id}/?lang=${lang === "uz" ? "uz" : "en"}`
+        + (v ? `&voice=${encodeURIComponent(v)}` : "");
+    }
     let _wordAudio = null;
-    function playWord(wordId, fallbackText) {
+    function playWord(wordId, fallbackText, lang) {
       try { if (_wordAudio) _wordAudio.pause(); } catch (e) {}
-      const a = new Audio(wordAudioUrl(wordId));
+      const a = new Audio(wordAudioUrl(wordId, lang));
       _wordAudio = a;
-      a.addEventListener("error", () => speak(fallbackText));
-      a.play().catch(() => speak(fallbackText));
+      a.addEventListener("error", () => speak(fallbackText, lang));
+      a.play().catch(() => speak(fallbackText, lang));
     }
     // Whole list back-to-back, same voice (pausing breaks the chain: no "ended").
+    // The next clip is fetched while the current one plays — first-time synthesis
+    // is slow enough that waiting for "ended" to even start it is audible.
     function playWords(words) {
       try { if (_wordAudio) _wordAudio.pause(); } catch (e) {}
       let k = 0;
+      const make = (i) => {
+        const a = new Audio(wordAudioUrl(words[i].id));
+        a.preload = "auto";
+        return a;
+      };
+      let cur = words.length ? make(0) : null;
       const next = () => {
-        if (k >= words.length) return;
-        const a = new Audio(wordAudioUrl(words[k++].id));
+        if (!cur || k >= words.length) return;
+        const a = cur;
         _wordAudio = a;
+        k++;
+        cur = k < words.length ? make(k) : null;  // prefetch while this one plays
         a.addEventListener("ended", next);
         a.addEventListener("error", next);
         a.play().catch(next);
@@ -290,7 +303,7 @@
             <h3 class="text-[15px] font-bold text-emerald-400">${esc(w.en)}</h3>${ipa}${pos}
             <button data-en="${esc(w.en)}" data-id="${w.id}" class="js-speak ml-auto shrink-0 grid h-7 w-7 place-items-center rounded-full bg-accent/10 text-accent active:scale-90 transition">${speakerSvg}</button>
           </div>
-          <p class="text-[13px] font-semibold text-rose-400">${esc(w.uz) || "—"}</p>
+          <button data-uz="${esc(w.uz)}" data-id="${w.id}" aria-label="O'zbekcha talaffuz" class="js-speak-uz block text-left text-[13px] font-semibold text-rose-400 active:opacity-60 transition">${esc(w.uz) || "—"}</button>
           ${def}${ex}${ctx}
         </div>
       </article>`;
@@ -299,6 +312,10 @@
       contentEl.querySelectorAll(".js-speak").forEach((el) => el.addEventListener("click", (e) => {
         e.stopPropagation();
         el.dataset.id ? playWord(el.dataset.id, el.dataset.en) : speak(el.dataset.en);
+      }));
+      contentEl.querySelectorAll(".js-speak-uz").forEach((el) => el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (el.dataset.uz) playWord(el.dataset.id, el.dataset.uz, "uz");
       }));
     }
 
@@ -492,10 +509,11 @@
     async function apiToday() { return getJSON("api/today/"); }
     async function showToday() {
       loading(); setHeader("Bugungi so'zlar", "Ertalabki mashq"); setBack(null);
-      let words = [], status = "none", passed = false;
+      let words = [], status = "none", passed = false, paused = false;
       try {
         const t = await apiToday();
-        words = t.words || []; status = t.status || "none"; passed = !!t.passed;
+        words = t.words || []; status = t.status || "none";
+        passed = !!t.passed; paused = !!t.paused;
       } catch (e) { words = []; }
       if (!words.length) {
         setContent("px-4 py-6 pb-24",
@@ -532,10 +550,20 @@
              <div class="text-[11px] font-normal text-muted mt-0.5">bugun topshirsangiz, kechangi kun hisobga olinadi (oxirgi imkoniyat)</div>
            </button>` : "";
       const testoutBtn = `<button id="t-testout" class="w-full rounded-2xl bg-card border border-line font-semibold py-3 text-sm text-muted active:scale-[.99] transition">🎓 Oldingi unitlarni bilaman — test topshirib o'tkazish</button>`;
+      // Paused: these are OLD words, not today's batch. Without this the learner
+      // sees words they already had and no reason why.
+      const pauseCard = paused
+        ? `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/40 px-4 py-3 text-amber-300">
+             <div class="text-[14px] font-bold">⏸ Yangi so'zlar to'xtatilgan</div>
+             <div class="text-[12px] font-normal text-muted mt-0.5">${passed
+               ? "Imtihon o'tildi — ertadan yangi unit davom etadi. 🎉"
+               : "Topshirilmagan imtihonlar bor. Quyidagi so'zlardan imtihonni o'tsangiz, yangi unit ochiladi."}</div>
+           </div>` : "";
       setContent("px-4 py-4 pb-24 space-y-3",
+        pauseCard +
         `<div class="rounded-2xl bg-card border border-line p-4 flex items-center justify-between gap-3">
            <div>
-             <div class="text-[15px] font-bold">📅 Bugun <span class="hl">${words.length} ta so'z</span></div>
+             <div class="text-[15px] font-bold">${paused ? "🔁 Takror" : "📅 Bugun"} <span class="hl">${words.length} ta so'z</span></div>
              <div class="text-[12px] text-muted mt-0.5">tinglang, takrorlang, imtihon topshiring</div>
            </div>
            <button id="t-play" class="shrink-0 grid h-11 w-11 place-items-center rounded-full bg-accent text-accent-ink text-lg active:scale-90 transition" aria-label="Barcha so'zlarni tinglash">▶︎</button>
@@ -560,14 +588,21 @@
       return res.json();
     }
     const EX_LABEL = { quiz: "Test", writing: "Yozish", listening: "Tinglash", speaking: "Gapirish" };
-    async function showExam(exam) {
+    async function showExam(exam, orToday) {
       setHeader("Imtihon", "Bo'limli imtihon"); setBack(() => setTab("today")); loading();
+      // `orToday`: opened from the ?view=exam deep link. If there's nothing to take
+      // (already done, or words not delivered yet), land on the today page rather
+      // than a dead-end message — that page explains the state and offers actions.
       if (!exam) {  // no exam handed in — fetch and default to today's (else the makeup)
         let data;
-        try { data = await apiExam(); } catch (e) { return message("Imtihon hozircha ochilmadi."); }
+        try { data = await apiExam(); } catch (e) {
+          return orToday ? setTab("today") : message("Imtihon hozircha ochilmadi.");
+        }
         exam = (data.exams || [])[0];
       }
-      if (!exam) return message("Bugungi imtihon yo'q — so'zlar kelgach ochiladi. 🌅");
+      if (!exam) {
+        return orToday ? setTab("today") : message("Bugungi imtihon yo'q — so'zlar kelgach ochiladi. 🌅");
+      }
       if (exam.kind === "makeup") setHeader("Kechagi imtihon", "Qarzdorlik — oxirgi imkoniyat");
       const queue = [];
       (exam.sections || []).forEach((s) => s.questions.forEach((q) => queue.push({ kind: s.kind, q })));
@@ -758,7 +793,10 @@
     // Single source of the user's settings — every read/write refreshes `myVoice`,
     // so audio follows the picker immediately (no reload).
     let profCache = null;
-    function applyProfile(s) { profCache = s; myVoice = s.en_voice || ""; return s; }
+    function applyProfile(s) {
+      profCache = s; myVoice = s.en_voice || ""; myVoiceUz = s.uz_voice || "";
+      return s;
+    }
     async function profileSettings() { return profCache || apiProfile("GET"); }
 
     function settingsHTML(s) {
@@ -1339,10 +1377,12 @@
     // a hung request must never leave the app on a blank screen.
     const _learned = new Promise((done) => loadLearned(done));
     const _prof = initData
-      ? Promise.race([apiProfile("GET").catch(() => {}), new Promise((r) => setTimeout(r, 1200))])
+      ? Promise.race([apiProfile("GET").catch(() => {}), new Promise((r) => setTimeout(r, 800))])
       : Promise.resolve();
+    // Both requests are in flight together, so this usually costs nothing over the
+    // learned-set fetch alone; the cap is only there for a stalled connection.
     Promise.all([_learned, _prof]).then(() => {
-      if (inTelegram && _view === "exam") { setTab("today", false); showExam(); }
+      if (inTelegram && _view === "exam") { setTab("today", false); showExam(undefined, true); }
       else setTab(inTelegram && _view === "today" ? "today" : "books");
     });
   </script>
