@@ -2,6 +2,7 @@ import functools
 import json
 
 from django.http import JsonResponse
+from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.services.adminauth import admin_from_request
@@ -20,6 +21,13 @@ def admin_required(view):
         return view(request, account, *args, **kwargs)
 
     return wrapper
+
+
+@admin_required
+def panel(request, account):
+    """The admin SPA. Same page in the Telegram Mini App and in a browser — the
+    difference is only which credential the fetches carry."""
+    return render(request, "admin/panel.html", {"admin_name": account.user.full_name})
 
 
 def _int_or_none(value):

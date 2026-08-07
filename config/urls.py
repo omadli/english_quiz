@@ -19,6 +19,7 @@ urlpatterns = [
     path("app/api/verify-code/", accounts_views.api_verify_code, name="verify_code"),
     path("app/api/session/", accounts_views.api_session_init, name="session_init"),
     # Admin panel (/admin/ is Django's own) — one SPA for bot, Mini App and web.
+    path("panel/", adminpanel_views.panel, name="panel"),
     path("panel/api/overview/", adminpanel_views.api_overview, name="panel_overview"),
     path("panel/api/users/", adminpanel_views.api_users, name="panel_users"),
     path("panel/api/users/<int:user_id>/", adminpanel_views.api_user_detail, name="panel_user"),

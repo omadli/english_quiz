@@ -1810,7 +1810,8 @@ def test_panel_page_renders_for_admin(client, settings):
     resp = client.get("/panel/")
     assert resp.status_code == 200
     body = resp.content.decode()
-    assert "panel/api/overview/" in body      # the SPA knows where its data is
+    assert "/panel/api/" in body              # the SPA knows where its data is
+    assert 'api("overview/")' in body         # (the full path is concatenated at runtime)
     assert "X-Telegram-Init-Data" in body     # ...and carries Mini App auth
 ```
 
