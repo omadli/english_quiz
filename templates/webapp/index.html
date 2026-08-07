@@ -492,8 +492,11 @@
     async function apiToday() { return getJSON("api/today/"); }
     async function showToday() {
       loading(); setHeader("Bugungi so'zlar", "Ertalabki mashq"); setBack(null);
-      let words = [], status = "none";
-      try { const t = await apiToday(); words = t.words || []; status = t.status || "none"; } catch (e) { words = []; }
+      let words = [], status = "none", passed = false;
+      try {
+        const t = await apiToday();
+        words = t.words || []; status = t.status || "none"; passed = !!t.passed;
+      } catch (e) { words = []; }
       if (!words.length) {
         setContent("px-4 py-6 pb-24",
           `<div class="rounded-2xl bg-card border border-line p-7 text-center space-y-3">
@@ -518,7 +521,9 @@
       const todayExam = exams.find((e) => e.kind === "today");
       const makeupExam = exams.find((e) => e.kind === "makeup");
       const examBtn = done
-        ? `<div class="rounded-2xl bg-accent/10 border border-accent/30 text-accent font-semibold py-3 text-center text-sm">✅ Bugungi imtihon topshirildi</div>`
+        ? (passed
+          ? `<div class="rounded-2xl bg-accent/10 border border-accent/30 text-accent font-semibold py-3 text-center text-sm">✅ Bugungi imtihon topshirildi</div>`
+          : `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-300 font-semibold py-3 px-4 text-center text-sm">📚 Imtihon topshirildi, ammo o'tish balidan past<div class="text-[11px] font-normal text-muted mt-0.5">bu so'zlar ertaga yana keladi — bugun takrorlang</div></div>`)
         : (todayExam
           ? `<button id="t-exam" class="w-full rounded-2xl bg-accent text-accent-ink font-semibold py-3.5 active:scale-[.99] transition">🎯 Imtihon topshirish</button>` : "");
       const makeupCard = makeupExam

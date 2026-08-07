@@ -236,6 +236,15 @@ def test_api_today_returns_ordered_session_words(client, settings):
     data = resp.json()
     assert [w["en"] for w in data["words"]] == ["a", "b"]  # ordered by SessionWord.order
 
+    # A finished-but-failed day must not report as done — its words repeat tomorrow.
+    DailySession.objects.filter(id=session.id).update(
+        status=DailySession.Status.COMPLETED, score=1, total=10
+    )
+    data = client.get(
+        "/webapp/api/today/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 555, "first_name": "Ali"})
+    ).json()
+    assert data["status"] == "completed" and data["passed"] is False
+
 
 def test_api_today_empty_without_session(client, settings):
     settings.BOT_TOKEN = TOKEN

@@ -249,6 +249,8 @@ def api_today(request):
     return JsonResponse(
         {
             "status": session.status,
+            # Completed != done: a below-the-bar score repeats tomorrow (pacing gate).
+            "passed": session.passed,
             "date": today.isoformat(),
             "words": [_word_payload(w, with_context=True) for w in words],
         }

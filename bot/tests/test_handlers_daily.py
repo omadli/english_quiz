@@ -42,12 +42,40 @@ async def test_menu_exam_opens_the_exam_that_counts(mock_url, mock_open):
     assert "view=exam" in markup.inline_keyboard[0][0].web_app.url
 
 
+@patch("bot.handlers.daily._closed_exam_message", return_value="X")
 @patch("bot.handlers.daily._has_open_exam", return_value=False)
 @patch("bot.handlers.daily.exam_webapp_url", return_value="https://x/webapp/?view=exam")
-async def test_menu_exam_says_none_when_nothing_is_open(mock_url, mock_open):
+async def test_menu_exam_explains_when_nothing_is_open(mock_url, mock_open, mock_msg):
     message = AsyncMock()
     await daily.menu_exam(message, user=MagicMock(id=1))
-    assert daily.strings.EXAM_NONE_OPEN in message.answer.call_args.args
+    assert "X" in message.answer.call_args.args
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_closed_exam_message_distinguishes_failed_from_done():
+    """A learner who FAILED today must not be told 'topshirilgan' — there's no
+    retake, their words come back tomorrow, and they need to know that."""
+    def _setup(score: int) -> int:
+        user = User.objects.create(first_name="F")
+        TelegramAccount.objects.create(user=user, telegram_id=555222 + score)
+        LearningProfile.objects.create(user=user)
+        from zoneinfo import ZoneInfo
+
+        from django.utils import timezone
+        DailySession.objects.create(
+            user=user, date=timezone.now().astimezone(ZoneInfo("Asia/Tashkent")).date(),
+            status=DailySession.Status.COMPLETED, score=score, total=10,
+        )
+        return user.id
+
+    try:
+        failed = await sync_to_async(daily._closed_exam_message)(await sync_to_async(_setup)(2))
+        passed = await sync_to_async(daily._closed_exam_message)(await sync_to_async(_setup)(9))
+        assert failed == daily.strings.EXAM_FAILED_TODAY.format(pct=60)
+        assert passed == daily.strings.EXAM_ALREADY_PASSED
+    finally:
+        await sync_to_async(connections.close_all)()
 
 
 @patch("bot.handlers.daily.run_exam", return_value=MagicMock())
