@@ -60,6 +60,8 @@ def _debt_sessions(user_id: int, date) -> list[DailySession]:
     ]:
         if session.passed:
             break
+        if session.waived:
+            continue  # admin cleared this day — neither owed nor a chain breaker
         if _offered(session) and session.words.exists():
             out.append(session)
     return out
@@ -85,21 +87,10 @@ def _debt_words(sessions: list[DailySession], limit: int, date) -> list:
 
 
 def is_repeat_day(session: DailySession) -> bool:
-    """Are today's words ones the learner already had — i.e. was delivery paused?
-
-    Read off the session itself, NOT by recomputing the debt run: passing
-    yesterday's makeup at noon lifts the pause for TOMORROW, but today's words
-    are still the backlog and the pointer is still frozen. Recomputing would flip
-    the banner off mid-day and label old words as a fresh batch."""
-    ids = set(session.words.values_list("id", flat=True))
-    if not ids:
-        return False
-    seen = SessionWord.objects.filter(
-        daily_session__user_id=session.user_id,
-        daily_session__date__lt=session.date,
-        word_id__in=ids,
-    ).values_list("word_id", flat=True)
-    return ids <= set(seen)
+    """Were today's words a re-delivery of the backlog? Written by run_delivery at
+    delivery time: a fact about the session, so it cannot flip mid-day, and the
+    panel can count paused learners with WHERE repeat = true."""
+    return session.repeat
 
 
 def _webapp_today_url() -> str | None:
@@ -168,7 +159,8 @@ def run_delivery(user_id: int) -> DailySession | None:
         advance_position(profile, words[-1])
     session.status = DailySession.Status.DELIVERED
     session.delivered_at = timezone.now()
-    session.save(update_fields=["status", "delivered_at", "updated_at"])
+    session.repeat = paused
+    session.save(update_fields=["status", "delivered_at", "repeat", "updated_at"])
     return session
 
 

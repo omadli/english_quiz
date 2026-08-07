@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import path
 
 from apps.accounts import views as accounts_views
+from apps.adminpanel import views as adminpanel_views
 from apps.catalog import views as catalog_views
 
 urlpatterns = [
@@ -17,6 +18,8 @@ urlpatterns = [
     path("app/api/login-link/", accounts_views.api_login_link, name="login_link"),
     path("app/api/verify-code/", accounts_views.api_verify_code, name="verify_code"),
     path("app/api/session/", accounts_views.api_session_init, name="session_init"),
+    # Admin panel (/admin/ is Django's own) — one SPA for bot, Mini App and web.
+    path("panel/api/overview/", adminpanel_views.api_overview, name="panel_overview"),
     # Telegram Mini App (word browser) + its JSON data endpoints. The same page
     # is public at /kitoblar/ for logged-out web visitors (books/units/words/reader).
     path("webapp/", catalog_views.webapp_index, name="webapp"),

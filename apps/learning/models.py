@@ -78,6 +78,13 @@ class DailySession(TimeStampedModel):
     total = models.PositiveSmallIntegerField(null=True, blank=True)
     # Completed a day late via the next-day makeup (submitted after its own date).
     completed_late = models.BooleanField(default=False)
+    # Delivery was paused: these words are a re-delivery of the backlog, not a
+    # fresh batch. Written once at delivery so the panel can count paused
+    # learners with an indexed query instead of deriving it per session.
+    repeat = models.BooleanField(default=False)
+    # An admin cleared this day: it stays in history untouched, but the pacing
+    # gate stops counting it as owed.
+    waived = models.BooleanField(default=False)
     study_nudged = models.BooleanField(default=False)
     pre_exam_nudged = models.BooleanField(default=False)
     # exam reminder stage: 0 none · 1 pre · 2 prompt · 3 post
