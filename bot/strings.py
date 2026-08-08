@@ -213,3 +213,18 @@ ADMIN_STATS = (
     "· Foydalanuvchi: <b>{users}</b> (faol: <b>{active}</b>)\n"
     "· Pauzada: <b>{paused}</b> · Bloklagan: <b>{blocked}</b>"
 )
+
+BC_ASK_MODE = (
+    "📣 <b>Broadcast</b>\n\nBu xabarni qanday yuboraman?\n\n"
+    "📤 <b>Forward</b> — manbasi ko'rinadi\n📋 <b>Copy</b> — manbasiz, toza xabar"
+)
+BC_ASK_AUDIENCE = "👥 Kimga yuboraman?"
+BC_ASK_BOOK = "📚 Kitob raqamini yozing (masalan <code>1</code>):"
+BC_CONFIRM = (
+    "❗️ <b>{count}</b> ta foydalanuvchiga yuborilsinmi?\n"
+    "Rejim: {mode} · Kimga: {audience}\n\n"
+    "Taxminiy vaqt: ~{eta} daqiqa. Boshlangach to'xtatish mumkin."
+)
+BC_CANCELLED = "❌ Bekor qilindi."
+BC_EMPTY = "Bu shartga mos foydalanuvchi topilmadi."
+BC_STARTED = "🚀 Boshlandi. Progress shu xabarda yangilanib turadi."
