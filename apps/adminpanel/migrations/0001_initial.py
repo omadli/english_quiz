@@ -26,7 +26,6 @@ class Migration(migrations.Migration):
                 ('passed', models.PositiveIntegerField(default=0)),
                 ('answers', models.PositiveIntegerField(default=0)),
                 ('correct', models.PositiveIntegerField(default=0)),
-                ('blocked', models.PositiveIntegerField(default=0)),
             ],
             options={
                 'ordering': ('-date',),

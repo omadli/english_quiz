@@ -104,3 +104,13 @@ def test_action_endpoint_requires_admin(client, settings, learner):
     )
     assert resp.status_code == 403
     assert User.objects.filter(id=learner.id).exists()
+
+
+def test_admins_cannot_be_deactivated_or_deleted(learner, settings):
+    """One mis-tap on your own row should not end with nobody able to open the panel."""
+    settings.ADMIN_IDS = [1]  # the fixture learner's telegram_id
+    assert apply_action(1, learner.id, "delete", {})["error"] == "admin protected"
+    assert apply_action(1, learner.id, "deactivate", {})["error"] == "admin protected"
+    assert User.objects.filter(id=learner.id).exists()
+    # non-destructive actions still work on an admin's own row
+    assert apply_action(1, learner.id, "settings", {"words_per_session": 12})["ok"] is True

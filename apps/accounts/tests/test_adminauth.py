@@ -50,7 +50,8 @@ def test_admin_from_request_accepts_init_data(rf, settings):
     _account(111)
     signed = _init_data({"id": 111, "first_name": "Admin"})
     request = rf.get("/panel/api/overview/", HTTP_X_TELEGRAM_INIT_DATA=signed)
-    assert admin_from_request(request).telegram_id == 111
+    account, via = admin_from_request(request)
+    assert account.telegram_id == 111 and via == "initdata"
 
 
 def test_admin_from_request_rejects_non_admin_and_forgery(rf, settings):
@@ -58,10 +59,10 @@ def test_admin_from_request_rejects_non_admin_and_forgery(rf, settings):
     settings.ADMIN_IDS = [111]
     _account(222)
     signed = _init_data({"id": 222, "first_name": "NotAdmin"})
-    assert admin_from_request(rf.get("/x/", HTTP_X_TELEGRAM_INIT_DATA=signed)) is None
+    assert admin_from_request(rf.get("/x/", HTTP_X_TELEGRAM_INIT_DATA=signed)) == (None, "")
     forged = rf.get("/x/", HTTP_X_TELEGRAM_INIT_DATA="user=%7B%22id%22%3A111%7D&hash=deadbeef")
-    assert admin_from_request(forged) is None
-    assert admin_from_request(rf.get("/x/")) is None
+    assert admin_from_request(forged) == (None, "")
+    assert admin_from_request(rf.get("/x/")) == (None, "")
 
 
 def test_admin_from_request_accepts_web_session(rf, settings):
@@ -69,11 +70,12 @@ def test_admin_from_request_accepts_web_session(rf, settings):
     account = _account(111)
     request = rf.get("/panel/")
     request.user = account.user
-    assert admin_from_request(request).telegram_id == 111
+    resolved, via = admin_from_request(request)
+    assert resolved.telegram_id == 111 and via == "session"
 
 
 def test_web_session_without_telegram_account_is_not_admin(rf, settings):
     settings.ADMIN_IDS = [111]
     request = rf.get("/panel/")
     request.user = User.objects.create(first_name="NoTG")
-    assert admin_from_request(request) is None
+    assert admin_from_request(request) == (None, "")

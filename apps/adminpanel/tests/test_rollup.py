@@ -50,7 +50,6 @@ def test_rollup_counts_the_day(word):
     assert stat.completed == 2
     assert stat.passed == 1  # 8/10 passes, 2/10 does not
     assert stat.answers == 2 and stat.correct == 1
-    assert stat.blocked == 1
 
 
 def test_rollup_ignores_pending_sessions_and_other_days(word):

@@ -7,7 +7,7 @@ from django.conf import settings
 from django.db.models import F
 from django.utils import timezone
 
-from apps.accounts.models import TelegramAccount, User
+from apps.accounts.models import User
 from apps.adminpanel.models import DailyStat
 from apps.learning.models import DailySession, ExamQuestion
 
@@ -34,7 +34,6 @@ def rollup_day(day: datetime.date) -> DailyStat:
             "passed": passed,
             "answers": answers.count(),
             "correct": answers.filter(is_correct=True).count(),
-            "blocked": TelegramAccount.objects.filter(blocked_bot=True).count(),
         },
     )
     return stat

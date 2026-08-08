@@ -2,11 +2,22 @@ import functools
 import json
 
 from django.http import JsonResponse
+from django.middleware.csrf import CsrfViewMiddleware
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 
 from apps.accounts.services.adminauth import admin_from_request
 from apps.adminpanel.services import actions, stats
+
+_SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def _csrf_ok(request) -> bool:
+    """Run Django's CSRF check by hand. The views are csrf_exempt because the Mini
+    App authenticates with an initData HMAC and carries no cookie — but a session
+    cookie IS attached to cross-site requests, so a write authorised that way must
+    still prove the request came from our own page."""
+    return CsrfViewMiddleware(lambda r: None).process_view(request, None, (), {}) is None
 
 
 def admin_required(view):
@@ -15,14 +26,17 @@ def admin_required(view):
 
     @functools.wraps(view)
     def wrapper(request, *args, **kwargs):
-        account = admin_from_request(request)
+        account, via = admin_from_request(request)
         if account is None:
             return JsonResponse({"error": "forbidden"}, status=403)
+        if via == "session" and request.method not in _SAFE_METHODS and not _csrf_ok(request):
+            return JsonResponse({"error": "csrf"}, status=403)
         return view(request, account, *args, **kwargs)
 
     return wrapper
 
 
+@ensure_csrf_cookie  # the SPA reads this cookie back as the X-CSRFToken header
 @admin_required
 def panel(request, account):
     """The admin SPA. Same page in the Telegram Mini App and in a browser — the

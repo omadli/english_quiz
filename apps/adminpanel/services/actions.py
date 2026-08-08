@@ -5,12 +5,15 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.accounts.services.adminauth import is_admin
 from apps.adminpanel.models import AdminAction
 from apps.catalog.models import Unit
 from apps.learning.models import DailySession, LearningProfile
 from apps.learning.services.profile_settings import clean_settings
 
 ACTIONS = ("settings", "position", "waive", "activate", "deactivate", "delete")
+# One mis-tap on your own row should not end with nobody able to open the panel.
+PROTECTED = ("deactivate", "delete")
 
 
 def _audit(admin_telegram_id: int, action: str, user: User | None, payload: dict) -> None:
@@ -22,10 +25,17 @@ def _audit(admin_telegram_id: int, action: str, user: User | None, payload: dict
 def apply_action(admin_telegram_id: int, user_id: int, action: str, payload: dict) -> dict:
     if action not in ACTIONS:
         return {"error": "unknown action"}
-    profile = LearningProfile.objects.select_related("user").filter(user_id=user_id).first()
+    profile = (
+        LearningProfile.objects.select_related("user", "user__telegram")
+        .filter(user_id=user_id)
+        .first()
+    )
     if profile is None:
         return {"error": "not found"}
     user = profile.user
+    target_account = getattr(user, "telegram", None)
+    if action in PROTECTED and is_admin(getattr(target_account, "telegram_id", None)):
+        return {"error": "admin protected"}
 
     if action == "settings":
         updates = clean_settings(payload if isinstance(payload, dict) else {})

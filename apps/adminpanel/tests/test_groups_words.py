@@ -36,7 +36,11 @@ def test_word_stats_ranks_the_hardest_words():
     unit = Unit.objects.create(book=book, number=1)
     easy = Word.objects.create(unit=unit, en="easy", uz="oson", order=1)
     hard = Word.objects.create(unit=unit, en="hard", uz="qiyin", order=2)
-    session = DailySession.objects.create(user=user, date=datetime.date(2026, 8, 1))
+    # Relative, not a fixed date: word_stats() only looks at a recent window, so a
+    # hard-coded day would quietly fall out of it and fail this test weeks later.
+    from django.utils import timezone
+
+    session = DailySession.objects.create(user=user, date=timezone.localdate())
     for i in range(3):
         ExamQuestion.objects.create(
             daily_session=session, word=hard, question_type="en_uz", poll_id=f"h{i}",
@@ -48,3 +52,23 @@ def test_word_stats_ranks_the_hardest_words():
     )
     hardest = word_stats()["hardest"]
     assert hardest[0]["en"] == "hard" and hardest[0]["wrong"] == 3
+
+
+def test_word_stats_only_counts_the_recent_window():
+    """Unbounded, this groups over every answer ever recorded — the panel would
+    scan millions of rows on each load."""
+    from django.utils import timezone
+
+    user = User.objects.create(first_name="U")
+    book = Book.objects.create(number=1, title="B1", slug="b1")
+    unit = Unit.objects.create(book=book, number=1)
+    word = Word.objects.create(unit=unit, en="stale", uz="eski", order=1)
+    old = DailySession.objects.create(
+        user=user, date=timezone.localdate() - datetime.timedelta(days=90)
+    )
+    ExamQuestion.objects.create(
+        daily_session=old, word=word, question_type="en_uz", poll_id="old",
+        options=[], correct_option=0, is_correct=False,
+    )
+    assert word_stats()["hardest"] == []
+    assert word_stats(days=180)["hardest"][0]["en"] == "stale"

@@ -206,12 +206,17 @@ def group_quizzes(page: int = 1) -> dict:
     }
 
 
-def word_stats() -> dict:
+def word_stats(days: int = 14) -> dict:
+    """`days` bounds the scan: unbounded, "hardest words" groups over every answer
+    ever recorded (~18M rows/year at 50k learners) on each page load.
+    ponytail: a window is enough for "what are people getting wrong lately"; if it
+    ever needs the full history, roll word counters up nightly like DailyStat."""
     from apps.learning.models import ExamQuestion
 
+    since = timezone.localdate() - datetime.timedelta(days=days)
     hardest = [
         {"en": r["word__en"], "uz": r["word__uz"], "wrong": r["wrong"]}
-        for r in ExamQuestion.objects.filter(is_correct=False)
+        for r in ExamQuestion.objects.filter(is_correct=False, daily_session__date__gte=since)
         .values("word__en", "word__uz")
         .annotate(wrong=Count("id"))
         .order_by("-wrong")[:20]

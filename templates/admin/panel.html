@@ -47,11 +47,17 @@
     const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
     // One credential rule for every call: initData inside Telegram, session cookie
-    // in a browser. The server accepts either and checks ADMIN_IDS.
+    // in a browser. The server accepts either and checks ADMIN_IDS. Cookie-authed
+    // writes also carry the CSRF token — a cookie alone would let any site post here.
+    const csrfToken = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/) || [])[1] || "";
     async function api(path, options = {}) {
       const res = await fetch("/panel/api/" + path, {
         ...options,
-        headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Init-Data": initData,
+          "X-CSRFToken": csrfToken,
+        },
       });
       if (!res.ok) throw new Error(res.status);
       return res.json();
@@ -369,11 +375,13 @@
         el.classList.toggle("border-transparent", on);
         el.classList.toggle("text-muted", !on);
       });
-      (TABS[name] || showDash)().catch((e) => setContent(
-        `<div class="text-center py-12">
-           <p class="text-sm text-muted">Ma'lumot olinmadi (${esc(e.message)}).</p>
-           <button id="retry" class="mt-3 rounded-xl bg-accent text-accent-ink px-4 py-2 text-sm font-semibold">Qayta urinish</button>
-         </div>`) || document.getElementById("retry").addEventListener("click", () => setTab(name)));
+      (TABS[name] || showDash)().catch((e) => {
+        setContent(`<div class="text-center py-12">
+             <p class="text-sm text-muted">Ma'lumot olinmadi (${esc(e.message)}).</p>
+             <button id="retry" class="mt-3 rounded-xl bg-accent text-accent-ink px-4 py-2 text-sm font-semibold">Qayta urinish</button>
+           </div>`);
+        document.getElementById("retry").addEventListener("click", () => setTab(name));
+      });
     }
     document.querySelectorAll(".js-tab").forEach((el) =>
       el.addEventListener("click", () => setTab(el.dataset.tab)));
