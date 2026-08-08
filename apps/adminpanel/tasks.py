@@ -54,3 +54,34 @@ def run_broadcast(broadcast_id: int) -> None:
     b.refresh_from_db()
     bc.push_progress(b)
     run_broadcast.apply_async((broadcast_id,))
+
+
+@shared_task
+def retry_failed_broadcast(broadcast_id: int) -> None:
+    """Second pass over the failures. Most of them are transient (network, a
+    momentary 429), so the ones that now succeed simply lose their row."""
+    b = Broadcast.objects.filter(id=broadcast_id).first()
+    if b is None:
+        return
+    targets = list(b.failures.values_list("telegram_id", flat=True))
+    if not targets:
+        return
+
+    b.failures.all().delete()
+    Broadcast.objects.filter(id=b.id).update(failed=0)
+    result = send_chunk(b.mode, b.from_chat_id, b.message_id, targets, settings.BROADCAST_RATE)
+    with transaction.atomic():
+        if result.blocked:
+            TelegramAccount.objects.filter(telegram_id__in=result.blocked).update(blocked_bot=True)
+        if result.failures:
+            BroadcastFailure.objects.bulk_create([
+                BroadcastFailure(broadcast=b, telegram_id=tg, reason=reason)
+                for tg, reason in result.failures
+            ])
+        Broadcast.objects.filter(id=b.id).update(
+            sent=F("sent") + result.sent,
+            blocked=F("blocked") + len(result.blocked),
+            failed=len(result.failures),
+        )
+    b.refresh_from_db()
+    bc.push_progress(b)

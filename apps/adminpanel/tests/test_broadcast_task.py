@@ -93,3 +93,29 @@ def test_progress_text_shows_counters_and_a_share():
     b.refresh_from_db()
     text = bc.progress_text(b)
     assert "50" in text and "100" in text  # 50 handled of 100
+
+
+def test_retry_resends_only_the_failures_and_clears_the_fixed_ones():
+    _learner(1), _learner(2)
+    b = _broadcast()
+    BroadcastFailure.objects.create(broadcast=b, telegram_id=1, reason="network")
+    BroadcastFailure.objects.create(broadcast=b, telegram_id=2, reason="network")
+    from apps.adminpanel.tasks import retry_failed_broadcast
+
+    result = ChunkResult(sent=1, failures=[(2, "still broken")])
+    with patch("apps.adminpanel.tasks.send_chunk", return_value=result) as send:
+        retry_failed_broadcast(b.id)
+    assert send.call_args.args[3] == [1, 2]
+    b.refresh_from_db()
+    assert b.sent == 1 and b.failed == 1
+    assert [f.telegram_id for f in b.failures.all()] == [2]  # 1 succeeded, row gone
+
+
+def test_retry_on_a_broadcast_with_no_failures_does_nothing():
+    _learner(1)
+    b = _broadcast()
+    from apps.adminpanel.tasks import retry_failed_broadcast
+
+    with patch("apps.adminpanel.tasks.send_chunk") as send:
+        retry_failed_broadcast(b.id)
+    send.assert_not_called()
