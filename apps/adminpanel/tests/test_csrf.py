@@ -98,3 +98,27 @@ def test_reads_do_not_need_a_csrf_token(settings):
     client = Client(enforce_csrf_checks=True)
     client.force_login(_person(111, "Admin"))
     assert client.get("/panel/api/overview/").status_code == 200
+
+
+def test_cross_origin_write_is_rejected_even_with_a_stolen_token(settings):
+    """The actual attack shape: another site posting with the admin's cookies. A
+    token check alone would not catch it — Django's origin check does, and this
+    pins that the hand-run middleware performs it."""
+    settings.ADMIN_IDS = [111]
+    admin = _person(111, "Admin")
+    victim = _person(222, "Victim")
+
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(admin)
+    client.get("/panel/", secure=True)
+    token = client.cookies["csrftoken"].value
+    resp = client.post(
+        f"/panel/api/users/{victim.id}/",
+        data=json.dumps({"action": "delete"}),
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=token,
+        HTTP_ORIGIN="https://evil.example",
+        secure=True,
+    )
+    assert resp.status_code == 403
+    assert User.objects.filter(id=victim.id).exists()

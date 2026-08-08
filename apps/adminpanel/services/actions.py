@@ -12,7 +12,10 @@ from apps.learning.models import DailySession, LearningProfile
 from apps.learning.services.profile_settings import clean_settings
 
 ACTIONS = ("settings", "position", "waive", "activate", "deactivate", "delete")
-# One mis-tap on your own row should not end with nobody able to open the panel.
+# No ADMIN_IDS account can be switched off or removed through the panel — not by
+# itself, not by another admin. Admin membership is an .env decision, so undoing
+# it belongs there (or in Django admin), not behind a button one tap away from a
+# list of 50k rows.
 PROTECTED = ("deactivate", "delete")
 
 
