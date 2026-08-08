@@ -99,6 +99,24 @@ def send_exam_prompt(chat_id: int, text: str, webapp_url: str | None = None) -> 
     asyncio.run(_run())
 
 
+def edit_text(chat_id: int, message_id: int, text: str, markup=None) -> None:
+    """Update a progress message in place. Best-effort: the admin may have deleted
+    it, and Telegram rejects an edit that changes nothing."""
+
+    async def _run() -> None:
+        bot = _make_bot()
+        try:
+            await bot.edit_message_text(
+                text=text, chat_id=chat_id, message_id=message_id, reply_markup=markup
+            )
+        except Exception:  # noqa: BLE001 — progress must never break a broadcast
+            pass
+        finally:
+            await bot.session.close()
+
+    asyncio.run(_run())
+
+
 async def _send_quiz_poll(
     bot: Bot,
     chat_id: int,
