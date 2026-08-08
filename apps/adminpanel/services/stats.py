@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
 from apps.adminpanel.models import AdminAction, DailyStat
+from apps.common.tts import EN_VOICES, UZ_VOICES
 from apps.learning.models import DailySession, LearningProfile
 from apps.quiz.models import GroupQuizParticipant, GroupQuizSession
 
@@ -195,6 +196,9 @@ def user_detail(user_id: int) -> dict | None:
             "speaking_enabled": profile.speaking_enabled,
             "is_active": profile.is_active,
         },
+        # the panel edits every setting, so it needs the same catalogue the
+        # learner's own settings screen uses
+        "voices": {"en": EN_VOICES, "uz": UZ_VOICES},
         "sessions": sessions,
         "today_words": today_words,
         "dashboard": build_dashboard(user),

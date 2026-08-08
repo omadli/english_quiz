@@ -13,22 +13,29 @@
        columns from jittering on every reload. */
     .fig { font-variant-numeric: tabular-nums; }
     @keyframes a-fadeup { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:none } }
+    @keyframes a-shimmer { 0% { background-position: -320px 0 } 100% { background-position: 320px 0 } }
     .a-fadeup { animation: a-fadeup .28s cubic-bezier(.2,.8,.2,1) both }
     .bar { transition: width .5s cubic-bezier(.2,.8,.2,1) }
-    @media (prefers-reduced-motion: reduce) { .a-fadeup, .bar { animation: none !important; transition: none !important } }
+    /* Skeletons: a blank screen with the word "loading" tells you nothing about
+       what is coming; a shape does. */
+    .sk { background: linear-gradient(90deg, var(--card) 0%, color-mix(in srgb, var(--ink) 8%, var(--card)) 50%, var(--card) 100%);
+          background-size: 320px 100%; animation: a-shimmer 1.1s infinite linear; border-radius: .75rem; }
+    @media (prefers-reduced-motion: reduce) {
+      .a-fadeup, .bar, .sk { animation: none !important; transition: none !important }
+    }
   </style>
 </head>
 <body>
-  <header class="sticky top-0 z-10 px-4 py-3 border-b border-line bg-surface/95 backdrop-blur flex items-center justify-between gap-3">
+  <header class="sticky top-0 z-20 px-4 py-3 border-b border-line bg-surface/95 backdrop-blur flex items-center justify-between gap-3">
     <div class="min-w-0">
       <h1 class="text-[17px] font-bold leading-tight">Admin panel</h1>
-      <p class="text-[11px] text-muted truncate">{{ admin_name }}</p>
+      <p id="subtitle" class="text-[11px] text-muted truncate">{{ admin_name }}</p>
     </div>
     <button id="reload" aria-label="Yangilash"
             class="shrink-0 grid h-9 w-9 place-items-center rounded-xl bg-card border border-line text-muted active:scale-90 transition">↻</button>
   </header>
 
-  <nav class="sticky top-[57px] z-10 flex gap-1.5 px-3 py-2 border-b border-line bg-surface/95 backdrop-blur overflow-x-auto">
+  <nav class="sticky top-[57px] z-20 flex gap-1.5 px-3 py-2 border-b border-line bg-surface/95 backdrop-blur overflow-x-auto">
     <button data-tab="dash" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">📊 Bugun</button>
     <button data-tab="users" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">👤 Foydalanuvchilar</button>
     <button data-tab="groups" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">👥 Guruhlar</button>
@@ -36,16 +43,18 @@
     <button data-tab="bc" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">📣 Broadcast</button>
   </nav>
 
-  <main id="content" class="px-4 py-4 pb-16 max-w-3xl mx-auto"></main>
+  <main id="content" class="px-4 py-4 pb-16 max-w-5xl mx-auto"></main>
 
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
     const initData = (tg && tg.initData) || "";
     const contentEl = document.getElementById("content");
+    const subtitleEl = document.getElementById("subtitle");
     const esc = (s) => (s == null ? "" : String(s)).replace(/[&<>"]/g,
       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
+    const haptic = (kind) => { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(kind); };
 
     // One credential rule for every call: initData inside Telegram, session cookie
     // in a browser. The server accepts either and checks ADMIN_IDS. Cookie-authed
@@ -68,84 +77,151 @@
       contentEl.classList.remove("a-fadeup"); void contentEl.offsetWidth;
       contentEl.classList.add("a-fadeup");
     }
-    const loading = () =>
-      setContent(`<p class="text-center text-sm text-muted py-12">Yuklanmoqda…</p>`);
+    const skel = (h) => `<div class="sk" style="height:${h}"></div>`;
+    const loadingCards = (rows = 4) =>
+      setContent(`<div class="space-y-2.5">${skel("5.5rem")}${
+        Array.from({ length: rows }, () => skel("3.5rem")).join("")}</div>`);
 
+    // ---- shared pieces ------------------------------------------------------
+    const card = (inner, cls = "") =>
+      `<section class="rounded-2xl bg-card border border-line p-4 ${cls}">${inner}</section>`;
+    const h2 = (text, right = "") =>
+      `<div class="flex items-baseline justify-between gap-2 mb-2">
+         <h2 class="text-[13px] font-semibold">${esc(text)}</h2>
+         ${right ? `<span class="fig text-[11px] text-muted">${right}</span>` : ""}</div>`;
     const stat = (label, value, tone = "") => `
       <div class="rounded-2xl bg-card border border-line p-3.5">
         <div class="text-[11px] text-muted">${esc(label)}</div>
         <div class="fig text-2xl font-black tracking-tight mt-0.5 ${tone}">${esc(value)}</div>
       </div>`;
+    const line = (label, value) =>
+      `<div class="flex items-baseline justify-between gap-3 text-[12px] py-0.5">
+         <span class="text-muted">${esc(label)}</span><span class="fig">${esc(value)}</span></div>`;
+    const empty = (text) => `<p class="text-sm text-muted text-center py-10">${esc(text)}</p>`;
 
+    // Learner state is the panel's vocabulary — one pill, same colours everywhere.
+    function pill(state) {
+      const map = {
+        blocked: ["🚫 bloklagan", "bg-rose-500/15 text-rose-400"],
+        inactive: ["⏸ nofaol", "bg-slate-500/15 text-muted"],
+        paused: ["🔁 pauzada", "bg-amber-500/15 text-amber-300"],
+        new: ["✨ yangi", "bg-sky-500/15 text-sky-400"],
+        active: ["✅ faol", "bg-emerald-500/15 text-emerald-400"],
+      };
+      const [text, cls] = map[state] || map.active;
+      return `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${cls}">${text}</span>`;
+    }
+    const userState = (u) =>
+      u.blocked ? "blocked" : !u.is_active ? "inactive" : !u.onboarded ? "new" : "active";
+
+    // ---- charts (inline SVG; no library, CSP-safe, works offline) ------------
+    function sparkline(points, key, unit = "") {
+      if (points.length < 2) return `<p class="text-xs text-muted py-4">Trend uchun ma'lumot yetarli emas.</p>`;
+      const vals = points.map((p) => Number(p[key]) || 0);
+      const max = Math.max(...vals, 1);
+      const step = 100 / (points.length - 1);
+      const at = (v, i) => `${(i * step).toFixed(1)},${(30 - (v / max) * 27).toFixed(1)}`;
+      const path = vals.map((v, i) => `${i === 0 ? "M" : "L"}${at(v, i)}`).join(" ");
+      const last = vals[vals.length - 1];
+      const first = points[0].date, latest = points[points.length - 1].date;
+      return `
+        <div class="flex items-end justify-between gap-2">
+          <span class="fig text-xl font-black">${last}${esc(unit)}</span>
+          <span class="fig text-[10px] text-muted">eng yuqori ${max}${esc(unit)}</span>
+        </div>
+        <svg viewBox="0 0 100 30" preserveAspectRatio="none" class="w-full h-14 text-accent mt-1" aria-hidden="true">
+          <path d="${path} L100,30 L0,30 Z" fill="currentColor" opacity=".12" />
+          <path d="${path}" fill="none" stroke="currentColor" stroke-width="1.4"
+                stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+          <circle cx="100" cy="${(30 - (last / max) * 27).toFixed(1)}" r="1.6" fill="currentColor" />
+        </svg>
+        <div class="fig flex justify-between text-[10px] text-muted">
+          <span>${esc(first)}</span><span>${esc(latest)}</span>
+        </div>`;
+    }
+
+    // A learner's month at a glance: one square per day, colour = what happened.
+    const DAY_TONE = {
+      passed: "bg-emerald-400", failed: "bg-amber-400",
+      missed: "bg-rose-400/70", none: "bg-line",
+    };
+    function activityStrip(activity) {
+      if (!activity || !activity.length) return empty("Faollik yozuvi yo'q.");
+      const cells = activity.map((d) => {
+        let tone = "none";
+        if (d.status === "completed") tone = d.total && d.score / d.total >= 0.6 ? "passed" : "failed";
+        else if (d.status === "missed") tone = "missed";
+        const title = `${d.date}${d.score != null ? ` · ${d.score}/${d.total}` : ""}`;
+        return `<span title="${esc(title)}" class="h-4 flex-1 rounded-[3px] ${DAY_TONE[tone]}"></span>`;
+      }).join("");
+      return `<div class="flex gap-[3px] items-end">${cells}</div>
+        <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted mt-2">
+          <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-[2px] bg-emerald-400 inline-block"></i>o'tdi</span>
+          <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-[2px] bg-amber-400 inline-block"></i>past ball</span>
+          <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-[2px] bg-rose-400/70 inline-block"></i>o'tkazib yuborilgan</span>
+        </div>`;
+    }
+
+    // Horizontal distribution — a list of numbers hides where the mass is.
+    function distribution(rows, labelKey, valueKey, max) {
+      return rows.map((r) => `
+        <div class="flex items-center gap-2 py-0.5">
+          <span class="text-[11px] w-24 shrink-0 truncate">${esc(r[labelKey])}</span>
+          <span class="flex-1 h-2 rounded-full bg-line/60 overflow-hidden">
+            <span class="bar block h-full bg-accent rounded-full" style="width:${pct(r[valueKey], max)}%"></span>
+          </span>
+          <span class="fig text-[11px] text-muted w-8 text-right">${r[valueKey]}</span>
+        </div>`).join("");
+    }
+
+    // ---- BUGUN --------------------------------------------------------------
     // The day's pipeline, not four unrelated numbers: where the drop-off happens
-    // is the thing an admin actually acts on.
+    // is the thing an admin acts on.
     function funnel(today) {
       const base = today.delivered || today.active || 0;
       if (!base) {
-        return `<div class="rounded-2xl bg-card border border-line p-5 text-center">
+        return card(`<div class="text-center py-2">
             <div class="text-[13px] font-semibold">Bugun hali hech kimga yetkazilmadi</div>
             <p class="text-[12px] text-muted mt-1">Ertalabki yetkazish vaqti kelgach to'ladi.</p>
-          </div>`;
+          </div>`);
       }
       const rows = [
         ["Yetkazildi", today.delivered, "bg-accent"],
         ["Imtihon topshirdi", today.completed, "bg-sky-400"],
         ["O'tdi", today.passed, "bg-emerald-400"],
       ];
-      return `<section class="rounded-2xl bg-card border border-line p-4">
-          <div class="flex items-baseline justify-between">
-            <h2 class="text-[13px] font-semibold">Bugungi oqim</h2>
-            <span class="fig text-[11px] text-muted">${pct(today.passed, base)}% o'tish</span>
-          </div>
-          <div class="space-y-2 mt-3">
-            ${rows.map(([label, value, color]) => `
-              <div>
-                <div class="flex items-baseline justify-between text-[12px]">
-                  <span class="text-muted">${label}</span>
-                  <span class="fig font-semibold">${value} <span class="text-muted font-normal">· ${pct(value, base)}%</span></span>
-                </div>
-                <div class="h-2 rounded-full bg-line/60 overflow-hidden mt-1">
-                  <div class="bar h-full ${color} rounded-full" style="width:${pct(value, base)}%"></div>
-                </div>
-              </div>`).join("")}
-          </div>
-        </section>`;
+      const drop = today.completed - today.passed;
+      return card(`
+        ${h2("Bugungi oqim", `${pct(today.passed, base)}% o'tish`)}
+        <div class="space-y-2">
+          ${rows.map(([label, value, color]) => `
+            <div>
+              <div class="flex items-baseline justify-between text-[12px]">
+                <span class="text-muted">${label}</span>
+                <span class="fig font-semibold">${value} <span class="text-muted font-normal">· ${pct(value, base)}%</span></span>
+              </div>
+              <div class="h-2 rounded-full bg-line/60 overflow-hidden mt-1">
+                <div class="bar h-full ${color} rounded-full" style="width:${pct(value, base)}%"></div>
+              </div>
+            </div>`).join("")}
+        </div>
+        ${drop > 0 ? `<p class="text-[11px] text-muted mt-3">${drop} ta o'quvchi imtihonni topshirdi, lekin o'ta olmadi — ularning so'zlari ertaga qaytadi.</p>` : ""}`);
     }
-
-    // Inline SVG sparkline — no chart library (CSP-safe, works offline).
-    function sparkline(points, key) {
-      if (points.length < 2) return `<p class="text-xs text-muted">Trend uchun ma'lumot yetarli emas.</p>`;
-      const vals = points.map((p) => p[key]);
-      const max = Math.max(...vals, 1);
-      const step = 100 / (points.length - 1);
-      const at = (v, i) => `${(i * step).toFixed(1)},${(30 - (v / max) * 27).toFixed(1)}`;
-      const line = vals.map((v, i) => `${i === 0 ? "M" : "L"}${at(v, i)}`).join(" ");
-      const area = `${line} L100,30 L0,30 Z`;
-      return `<svg viewBox="0 0 100 30" preserveAspectRatio="none" class="w-full h-16 text-accent" aria-hidden="true">
-          <path d="${area}" fill="currentColor" opacity=".12" />
-          <path d="${line}" fill="none" stroke="currentColor" stroke-width="1.4"
-                stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
-        </svg>`;
-    }
-
-    const trendCard = (title, points, key, foot) => `
-      <section class="rounded-2xl bg-card border border-line p-4">
-        <h2 class="text-[13px] font-semibold">${esc(title)}</h2>
-        ${sparkline(points, key)}
-        <p class="text-[11px] text-muted">${esc(foot)}</p>
-      </section>`;
 
     async function showDash() {
-      loading();
+      loadingCards(6);
       const d = await api("overview/");
       const paused = d.totals.paused;
       setContent(`
         ${funnel(d.today)}
-        ${paused ? `<div class="mt-3 rounded-2xl bg-amber-500/10 border border-amber-500/40 px-4 py-3">
-            <div class="fig text-[14px] font-bold text-amber-300">⏸ ${paused} ta o'quvchi pauzada</div>
-            <p class="text-[12px] text-muted mt-0.5">Imtihon o'talmagani uchun yangi so'zlar to'xtatilgan.</p>
+        ${paused ? `<div class="mt-3 rounded-2xl bg-amber-500/10 border border-amber-500/40 px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div class="fig text-[14px] font-bold text-amber-300">⏸ ${paused} ta o'quvchi pauzada</div>
+              <p class="text-[12px] text-muted mt-0.5">Imtihon o'talmagani uchun yangi so'zlar to'xtatilgan.</p>
+            </div>
+            <button id="d-paused" class="shrink-0 rounded-xl bg-card border border-line px-3 py-2 text-[12px]">Ko'rish</button>
           </div>` : ""}
-        <div class="grid grid-cols-2 gap-2.5 mt-3">
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-3">
           ${stat("Bugun qo'shildi", d.today.new_users)}
           ${stat("Bugun faol", d.today.active)}
           ${stat("Jami foydalanuvchi", d.totals.users)}
@@ -154,59 +230,68 @@
           ${stat("Botni bloklagan", d.totals.blocked, "text-rose-400")}
         </div>
         <div class="grid gap-2.5 mt-3 sm:grid-cols-2">
-          ${trendCard("Kunlik faol", d.trend, "active_users", "oxirgi 30 kun")}
-          ${trendCard("Imtihon aniqligi", d.trend, "accuracy", "to'g'ri javoblar ulushi, %")}
+          ${card(h2("Kunlik faol", "30 kun") + sparkline(d.trend, "active_users"))}
+          ${card(h2("Imtihon aniqligi", "30 kun") + sparkline(d.trend, "accuracy", "%"))}
         </div>
-        ${d.recent_actions.length ? `<section class="rounded-2xl bg-card border border-line p-4 mt-3">
-            <h2 class="text-[13px] font-semibold mb-1">Oxirgi admin amallari</h2>
-            ${d.recent_actions.map((a) => `<div class="flex justify-between gap-3 text-[12px] py-0.5">
-                <span class="truncate">${esc(a.action)} → ${esc(a.target || "—")}</span>
-                <span class="fig text-muted shrink-0">${esc(a.at)}</span></div>`).join("")}
-          </section>` : ""}`);
+        ${d.recent_actions.length ? card(h2("Oxirgi admin amallari") +
+          d.recent_actions.map((a) => line(`${a.action} → ${a.target || "—"}`, a.at)).join(""), "mt-3") : ""}`);
+      const jump = document.getElementById("d-paused");
+      if (jump) jump.addEventListener("click", () => {
+        userQuery = { q: "", status: "paused", page: 1 };
+        setTab("users");
+      });
     }
 
-    // ---- Foydalanuvchilar ---------------------------------------------------
+    // ---- FOYDALANUVCHILAR ---------------------------------------------------
     const STATUSES = [
       ["all", "Hammasi"], ["active", "Faol"], ["paused", "Pauzada"],
       ["blocked", "Bloklagan"], ["inactive", "Nofaol"],
     ];
     let userQuery = { q: "", status: "all", page: 1 };
-
-    const row = (label, value) =>
-      `<div class="flex items-baseline justify-between text-[12px] py-0.5">
-         <span class="text-muted">${esc(label)}</span><span class="fig">${esc(value)}</span></div>`;
+    let searchTimer = null;
 
     async function showUsers() {
-      loading();
+      loadingCards(6);
       const d = await api("users/?" + new URLSearchParams(userQuery).toString());
       setContent(`
         <div class="flex gap-2">
           <input id="u-q" value="${esc(userQuery.q)}" placeholder="Ism, username yoki id"
-                 class="flex-1 min-w-0 rounded-xl bg-card border border-line px-3 py-2 text-sm outline-none" />
+                 class="flex-1 min-w-0 rounded-xl bg-card border border-line px-3 py-2 text-sm outline-none focus:border-accent transition" />
           <select id="u-status" class="rounded-xl bg-card border border-line px-2 py-2 text-sm">
             ${STATUSES.map(([v, label]) =>
               `<option value="${v}" ${v === userQuery.status ? "selected" : ""}>${label}</option>`).join("")}
           </select>
         </div>
-        <p class="fig text-[11px] text-muted mt-2">${d.total} ta · ${d.page}/${d.pages}-sahifa</p>
-        <div class="space-y-2 mt-2">${d.results.map((u) => `
-          <button data-id="${u.id}" class="js-user w-full text-left rounded-xl bg-card border border-line p-3 active:scale-[.99] transition">
+        <p class="fig text-[11px] text-muted mt-2">${d.total} ta natija · ${d.page}/${d.pages}-sahifa</p>
+        <div class="grid gap-2 mt-2 sm:grid-cols-2">${d.results.map((u) => `
+          <button data-id="${u.id}" class="js-user w-full text-left rounded-xl bg-card border border-line p-3 active:scale-[.99] hover:border-accent/40 transition">
             <div class="flex items-center justify-between gap-2">
               <span class="font-semibold text-[14px] truncate">${esc(u.name)}</span>
-              <span class="fig text-[11px] text-muted shrink-0">${u.book ? "B" + u.book + " · U" + u.unit : "—"}</span>
+              ${pill(userState(u))}
             </div>
-            <div class="text-[11px] text-muted truncate">${u.username ? "@" + esc(u.username) : esc(u.telegram_id)}${
-              u.blocked ? " · 🚫 bloklagan" : ""}${u.is_active ? "" : " · ⏸ nofaol"}${
-              u.onboarded ? "" : " · yangi"}</div>
-          </button>`).join("") || `<p class="text-sm text-muted text-center py-10">Hech kim topilmadi.</p>`}</div>
-        ${d.pages > 1 ? `<div class="flex justify-between mt-3">
-          <button id="u-prev" class="rounded-xl bg-card border border-line px-4 py-2 text-sm">‹ Oldingi</button>
-          <button id="u-next" class="rounded-xl bg-card border border-line px-4 py-2 text-sm">Keyingi ›</button>
+            <div class="fig flex items-center justify-between gap-2 text-[11px] text-muted mt-0.5">
+              <span class="truncate">${u.username ? "@" + esc(u.username) : esc(u.telegram_id)}</span>
+              <span class="shrink-0">${u.book ? `B${u.book} · U${u.unit}` : "—"} · ${esc(u.joined)}</span>
+            </div>
+          </button>`).join("") || empty("Hech kim topilmadi.")}</div>
+        ${d.pages > 1 ? `<div class="flex items-center justify-between mt-3">
+          <button id="u-prev" class="rounded-xl bg-card border border-line px-4 py-2 text-sm disabled:opacity-40" ${d.page <= 1 ? "disabled" : ""}>‹ Oldingi</button>
+          <span class="fig text-[12px] text-muted">${d.page} / ${d.pages}</span>
+          <button id="u-next" class="rounded-xl bg-card border border-line px-4 py-2 text-sm disabled:opacity-40" ${d.page >= d.pages ? "disabled" : ""}>Keyingi ›</button>
         </div>` : ""}`);
 
       const search = document.getElementById("u-q");
-      search.addEventListener("change", () => {
-        userQuery = { ...userQuery, q: search.value, page: 1 }; showUsers();
+      // Debounced: firing only on blur made the box feel broken.
+      search.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          userQuery = { ...userQuery, q: search.value.trim(), page: 1 };
+          showUsers().then(() => {
+            const box = document.getElementById("u-q");
+            box.focus();
+            box.setSelectionRange(box.value.length, box.value.length);
+          });
+        }, 350);
       });
       document.getElementById("u-status").addEventListener("change", (e) => {
         userQuery = { ...userQuery, status: e.target.value, page: 1 }; showUsers();
@@ -228,81 +313,131 @@
       const result = await api(`users/${userId}/`, {
         method: "POST", body: JSON.stringify({ action, payload }),
       });
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+      haptic(result.error ? "error" : "success");
       return result;
     }
 
+    const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
+    const chipCls = (on) => "rounded-full px-2.5 py-1.5 text-[11px] " +
+      (on ? "bg-accent text-accent-ink" : "bg-surface border border-line text-muted");
+
+    function settingsForm(s, voices) {
+      const opt = (v, sel) => `<option value="${v}" ${v === sel ? "selected" : ""}>${v}</option>`;
+      const voiceOpt = (p, cur) =>
+        `<option value="${esc(p[0])}" ${p[0] === cur ? "selected" : ""}>${esc(p[1])}</option>`;
+      const row = (label, control) =>
+        `<label class="flex items-center justify-between gap-3 text-sm">${label}${control}</label>`;
+      const field = "rounded-lg bg-surface border border-line px-2 py-1.5 text-sm";
+      return `
+        <div class="space-y-2.5">
+          <div>
+            <div class="text-[11px] text-muted mb-1.5">O'quv kunlari</div>
+            <div class="flex flex-wrap gap-1.5">${WD.map((d, i) =>
+              `<button type="button" data-day="${i}" class="js-day ${chipCls(s.study_weekdays.includes(i))}">${d}</button>`).join("")}</div>
+          </div>
+          ${row("Kunlik so'z", `<input id="a-wps" type="number" min="1" max="50" value="${s.words_per_session}" class="fig w-20 text-right ${field}" />`)}
+          ${row("Ertalabki vaqt", `<input id="a-morning" type="time" value="${s.morning_time}" class="${field}" />`)}
+          ${row("Imtihon vaqti", `<input id="a-exam" type="time" value="${s.exam_time}" class="${field}" />`)}
+          ${row("Audio takror", `<select id="a-rep" class="${field}">${[1, 2, 3, 4, 5].map((v) => opt(v, s.audio_repeat)).join("")}</select>`)}
+          ${row("Ingliz ovozi", `<select id="a-envoice" class="${field} max-w-[55%]">${voices.en.map((p) => voiceOpt(p, s.en_voice)).join("")}</select>`)}
+          ${row("O'zbek ovozi", `<select id="a-uzvoice" class="${field} max-w-[55%]">${voices.uz.map((p) => voiceOpt(p, s.uz_voice)).join("")}</select>`)}
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" id="a-audio" data-on="${s.audio_enabled ? 1 : 0}" class="js-toggle ${chipCls(s.audio_enabled)}">🔊 Audio</button>
+            <button type="button" id="a-nudge" data-on="${s.nudges_enabled ? 1 : 0}" class="js-toggle ${chipCls(s.nudges_enabled)}">🔔 Eslatma</button>
+            <button type="button" id="a-speak" data-on="${s.speaking_enabled ? 1 : 0}" class="js-toggle ${chipCls(s.speaking_enabled)}">🎤 Gapirish</button>
+          </div>
+          <button id="a-save" class="w-full rounded-xl bg-accent text-accent-ink py-2.5 font-semibold text-sm active:scale-[.99] transition">Saqlash</button>
+          <p id="a-msg" class="text-[11px] text-muted text-center min-h-[1em]"></p>
+        </div>`;
+    }
+
     async function showUser(userId) {
-      loading();
+      loadingCards(4);
       const u = await api(`users/${userId}/`);
-      const s = u.settings;
-      const last = u.sessions.map((x) => {
+      const s = u.settings, dash = u.dashboard;
+      const state = userState({ blocked: u.blocked, is_active: s.is_active, onboarded: true });
+      const sessions = u.sessions.map((x) => {
         const mark = x.passed ? "✅" : (x.status === "completed" ? "📚" : "…");
-        return `<div class="fig flex items-baseline justify-between text-[12px] py-0.5">
-            <span class="text-muted">${esc(x.date)}${x.repeat ? " 🔁" : ""}${x.waived ? " ⏭" : ""}</span>
-            <span>${x.score ?? "—"}/${x.total ?? "—"} ${mark}</span></div>`;
+        const flags = `${x.repeat ? " 🔁" : ""}${x.waived ? " ⏭" : ""}`;
+        return line(`${x.date}${flags}`, `${x.score ?? "—"}/${x.total ?? "—"} ${mark}`);
       }).join("") || `<p class="text-xs text-muted">Hali imtihon yo'q.</p>`;
+      const errors = (dash.error_words || []).slice(0, 8);
+      const maxWrong = Math.max(...errors.map((w) => w.wrong), 1);
 
       setContent(`
         <button id="u-back" class="text-sm text-muted mb-3">‹ Ro'yxat</button>
-        <section class="rounded-2xl bg-card border border-line p-4">
-          <div class="text-[16px] font-bold">${esc(u.name)}</div>
-          <div class="fig text-[12px] text-muted">${u.username ? "@" + esc(u.username) + " · " : ""}${esc(u.telegram_id)}</div>
-          <div class="fig text-[12px] mt-2">📍 Book ${u.position.book ?? "—"} · Unit ${u.position.unit ?? "—"}</div>
-          <div class="text-[11px] text-muted">${esc(u.joined)} dan beri${u.blocked ? " · 🚫 botni bloklagan" : ""}</div>
-        </section>
+        <div class="grid gap-2.5 md:grid-cols-2 md:items-start">
+          <div class="space-y-2.5">
+            ${card(`
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[16px] font-bold truncate">${esc(u.name)}</div>
+                  <div class="fig text-[12px] text-muted truncate">${u.username ? "@" + esc(u.username) + " · " : ""}${esc(u.telegram_id)}</div>
+                </div>
+                ${pill(state)}
+              </div>
+              <div class="grid grid-cols-3 gap-2 mt-3 text-center">
+                <div><div class="fig text-lg font-black">${dash.streak}</div><div class="text-[10px] text-muted">streak</div></div>
+                <div><div class="fig text-lg font-black">${dash.accuracy.pct}%</div><div class="text-[10px] text-muted">aniqlik</div></div>
+                <div><div class="fig text-lg font-black">${dash.learned}</div><div class="text-[10px] text-muted">yodlangan</div></div>
+              </div>
+              <div class="fig text-[12px] text-muted mt-3">📍 Book ${u.position.book ?? "—"} · Unit ${u.position.unit ?? "—"} · ${esc(u.joined)} dan</div>`)}
 
-        <section class="rounded-2xl bg-card border border-line p-4 mt-2.5 space-y-2.5">
-          <h2 class="text-[13px] font-semibold">Sozlamalar</h2>
-          <label class="flex items-center justify-between text-sm">Kunlik so'z
-            <input id="a-wps" type="number" min="1" max="50" value="${s.words_per_session}"
-                   class="fig w-20 rounded-lg bg-surface border border-line px-2 py-1 text-right" /></label>
-          <label class="flex items-center justify-between text-sm">Ertalabki vaqt
-            <input id="a-morning" type="time" value="${s.morning_time}"
-                   class="rounded-lg bg-surface border border-line px-2 py-1" /></label>
-          <label class="flex items-center justify-between text-sm">Imtihon vaqti
-            <input id="a-exam" type="time" value="${s.exam_time}"
-                   class="rounded-lg bg-surface border border-line px-2 py-1" /></label>
-          <button id="a-save" class="w-full rounded-xl bg-accent text-accent-ink py-2.5 font-semibold text-sm active:scale-[.99] transition">Saqlash</button>
-          <p id="a-msg" class="text-[11px] text-muted text-center min-h-[1em]"></p>
-        </section>
+            ${card(h2("Sozlamalar") + settingsForm(s, u.voices))}
 
-        <section class="rounded-2xl bg-card border border-line p-4 mt-2.5 space-y-2">
-          <h2 class="text-[13px] font-semibold">Boshqaruv</h2>
-          <div class="flex gap-2">
-            <input id="a-book" type="number" placeholder="Book" class="fig w-20 rounded-lg bg-surface border border-line px-2 py-1.5 text-sm" />
-            <input id="a-unit" type="number" placeholder="Unit" class="fig w-20 rounded-lg bg-surface border border-line px-2 py-1.5 text-sm" />
-            <button id="a-pos" class="flex-1 rounded-xl bg-card border border-line py-2 text-sm">Ko'chirish</button>
+            ${card(`${h2("Boshqaruv")}
+              <div class="space-y-2">
+                <div class="flex gap-2">
+                  <input id="a-book" type="number" placeholder="Book" class="fig w-20 rounded-lg bg-surface border border-line px-2 py-1.5 text-sm" />
+                  <input id="a-unit" type="number" placeholder="Unit" class="fig w-20 rounded-lg bg-surface border border-line px-2 py-1.5 text-sm" />
+                  <button id="a-pos" class="flex-1 rounded-xl bg-card border border-line py-2 text-sm">Ko'chirish</button>
+                </div>
+                <button id="a-waive" class="w-full rounded-xl bg-card border border-line py-2 text-sm">Pauzani ochish</button>
+                <button id="a-toggle" class="w-full rounded-xl bg-card border border-line py-2 text-sm">${s.is_active ? "Nofaol qilish" : "Faollashtirish"}</button>
+                <button id="a-del" class="w-full rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-400 py-2 text-sm">O'chirish</button>
+              </div>`)}
           </div>
-          <button id="a-waive" class="w-full rounded-xl bg-card border border-line py-2 text-sm">Pauzani ochish</button>
-          <button id="a-toggle" class="w-full rounded-xl bg-card border border-line py-2 text-sm">${
-            s.is_active ? "Nofaol qilish" : "Faollashtirish"}</button>
-          <button id="a-del" class="w-full rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-400 py-2 text-sm">O'chirish</button>
-        </section>
 
-        <section class="rounded-2xl bg-card border border-line p-4 mt-2.5">
-          <h2 class="text-[13px] font-semibold mb-1">Oxirgi imtihonlar</h2>${last}
-        </section>
-
-        <section class="rounded-2xl bg-card border border-line p-4 mt-2.5">
-          <h2 class="text-[13px] font-semibold mb-1">Statistika</h2>
-          ${row("Yodlangan so'z", u.dashboard.learned + " / " + u.dashboard.total)}
-          ${row("Streak", u.dashboard.streak + " kun")}
-          ${row("Imtihon aniqligi", u.dashboard.accuracy.pct + "%")}
-          ${row("O'tkazib yuborilgan kun", u.dashboard.missed_days.count)}
-          ${u.today_words.length ? row("Bugungi so'zlar", u.today_words.join(", ")) : ""}
-        </section>`);
+          <div class="space-y-2.5">
+            ${card(h2("Oxirgi 30 kun", `${dash.missed_days.count} kun o'tkazilgan`) + activityStrip(dash.activity))}
+            ${card(h2("Imtihon aniqligi") + sparkline((dash.trend || []).map((t) => ({ date: t.date, pct: t.pct })), "pct", "%"))}
+            ${card(h2("Oxirgi imtihonlar") + sessions)}
+            ${errors.length ? card(h2("Eng ko'p xato qilgan so'zlari") +
+              distribution(errors.map((w) => ({ label: `${w.en} — ${w.uz}`, wrong: w.wrong })), "label", "wrong", maxWrong)) : ""}
+            ${u.today_words.length ? card(h2("Bugungi so'zlari") +
+              `<p class="text-[12px] text-muted">${esc(u.today_words.join(", "))}</p>`) : ""}
+          </div>
+        </div>`);
 
       const say = (text) => { document.getElementById("a-msg").textContent = text; };
+      const weekdays = [...s.study_weekdays];
       document.getElementById("u-back").addEventListener("click", showUsers);
+      contentEl.querySelectorAll(".js-day").forEach((el) => el.addEventListener("click", () => {
+        const i = Number(el.dataset.day);
+        const at = weekdays.indexOf(i);
+        at === -1 ? weekdays.push(i) : weekdays.splice(at, 1);
+        el.className = "js-day " + chipCls(at === -1);
+      }));
+      contentEl.querySelectorAll(".js-toggle").forEach((el) => el.addEventListener("click", () => {
+        const on = el.dataset.on !== "1";
+        el.dataset.on = on ? "1" : "0";
+        el.className = "js-toggle " + chipCls(on);
+      }));
       document.getElementById("a-save").addEventListener("click", async () => {
         say("Saqlanmoqda…");
-        await runAction(userId, "settings", {
+        const result = await runAction(userId, "settings", {
+          study_weekdays: weekdays.sort((a, b) => a - b),
           words_per_session: Number(document.getElementById("a-wps").value),
           morning_time: document.getElementById("a-morning").value,
           exam_time: document.getElementById("a-exam").value,
+          audio_repeat: Number(document.getElementById("a-rep").value),
+          en_voice: document.getElementById("a-envoice").value,
+          uz_voice: document.getElementById("a-uzvoice").value,
+          audio_enabled: document.getElementById("a-audio").dataset.on === "1",
+          nudges_enabled: document.getElementById("a-nudge").dataset.on === "1",
+          speaking_enabled: document.getElementById("a-speak").dataset.on === "1",
         });
-        showUser(userId);
+        say(result.error ? "Xatolik" : `Saqlandi (${result.updated.length} ta maydon)`);
       });
       document.getElementById("a-pos").addEventListener("click", async () => {
         const result = await runAction(userId, "position", {
@@ -314,11 +449,11 @@
       document.getElementById("a-waive").addEventListener("click", async () => {
         const result = await runAction(userId, "waive");
         say(`${result.waived} ta kun kechirildi`);
-        showUser(userId);
+        setTimeout(() => showUser(userId), 700);
       });
       document.getElementById("a-toggle").addEventListener("click", async () => {
-        await runAction(userId, s.is_active ? "deactivate" : "activate");
-        showUser(userId);
+        const result = await runAction(userId, s.is_active ? "deactivate" : "activate");
+        result.error ? say("Adminni o'chirib bo'lmaydi") : showUser(userId);
       });
       // Deleting is irreversible: arm the button first. No confirm() — a modal
       // dialog freezes the Telegram webview.
@@ -330,83 +465,112 @@
           setTimeout(() => { del.dataset.armed = "0"; del.textContent = "O'chirish"; }, 4000);
           return;
         }
-        await runAction(userId, "delete");
-        showUsers();
+        const result = await runAction(userId, "delete");
+        result.error ? say("Adminni o'chirib bo'lmaydi") : showUsers();
       });
     }
 
-    // ---- Guruhlar / So'zlar -------------------------------------------------
+    // ---- GURUHLAR / SO'ZLAR -------------------------------------------------
+    const GQ_STATUS = { finished: "tugadi", running: "ketmoqda", aborted: "to'xtatilgan",
+                        configuring: "sozlanmoqda", ready: "tayyor" };
+
     async function showGroups() {
-      loading();
+      loadingCards(5);
       const d = await api("groups/");
       setContent(`<p class="fig text-[11px] text-muted mb-2">${d.total} ta sessiya</p>
-        <div class="space-y-2">${d.results.map((g) => `
+        <div class="grid gap-2 sm:grid-cols-2">${d.results.map((g) => `
           <div class="rounded-xl bg-card border border-line p-3">
-            <div class="flex justify-between text-sm gap-2">
-              <span class="fig truncate">Chat ${esc(g.chat_id)}</span>
-              <span class="text-muted text-[12px] shrink-0">${esc(g.status)}</span>
+            <div class="flex justify-between items-center gap-2">
+              <span class="fig text-sm truncate">Chat ${esc(g.chat_id)}</span>
+              <span class="rounded-full bg-slate-500/15 text-muted px-2 py-0.5 text-[10px]">${esc(GQ_STATUS[g.status] || g.status)}</span>
             </div>
-            <div class="fig text-[11px] text-muted">${esc(g.created)} · ${g.participants} ishtirokchi · ${g.questions} savol${
-              g.top ? " · 🏆 " + esc(g.top) : ""}</div>
-          </div>`).join("") || `<p class="text-sm text-muted text-center py-10">Hali guruh quizi bo'lmagan.</p>`}</div>`);
+            <div class="fig text-[11px] text-muted mt-0.5">${esc(g.created)} · ${g.participants} ishtirokchi · ${g.questions} savol</div>
+            ${g.top ? `<div class="text-[11px] mt-1">🏆 <b>${esc(g.top)}</b></div>` : ""}
+          </div>`).join("") || empty("Hali guruh quizi bo'lmagan.")}</div>`);
     }
 
     async function showWords() {
-      loading();
+      loadingCards(3);
       const d = await api("words/");
+      const maxWrong = Math.max(...d.hardest.map((w) => w.wrong), 1);
+      const maxUnit = Math.max(...d.by_unit.map((r) => r.learners), 1);
       setContent(`
-        <section class="rounded-2xl bg-card border border-line p-4">
-          <h2 class="text-[13px] font-semibold mb-1">Eng ko'p xato qilinadigan so'zlar</h2>
-          ${d.hardest.map((w) => `<div class="flex justify-between gap-3 text-[12px] py-0.5">
-              <span class="truncate"><b class="text-emerald-400">${esc(w.en)}</b> <span class="text-muted">${esc(w.uz)}</span></span>
-              <span class="fig text-rose-400 shrink-0">${w.wrong}</span></div>`).join("")
-            || `<p class="text-xs text-muted">Hali imtihon javoblari yo'q.</p>`}
-        </section>
-        <section class="rounded-2xl bg-card border border-line p-4 mt-2.5">
-          <h2 class="text-[13px] font-semibold mb-1">Kim qayerda</h2>
-          ${d.by_unit.map((r) => `<div class="fig flex justify-between text-[12px] py-0.5">
-              <span>Book ${r.book} · Unit ${r.unit}</span>
-              <span class="text-muted">${r.learners}</span></div>`).join("")
-            || `<p class="text-xs text-muted">Hali hech kim boshlamagan.</p>`}
-        </section>`);
+        <div class="grid gap-2.5 md:grid-cols-2 md:items-start">
+          ${card(h2("Eng ko'p xato qilinadigan so'zlar", "14 kun") +
+            (d.hardest.length
+              ? distribution(d.hardest.map((w) => ({ label: `${w.en} — ${w.uz}`, wrong: w.wrong })),
+                             "label", "wrong", maxWrong)
+              : empty("Bu davrda xato javob yo'q.")))}
+          ${card(h2("Kim qayerda", `${d.by_unit.length} ta unit`) +
+            (d.by_unit.length
+              ? distribution(d.by_unit.map((r) => ({ label: `Book ${r.book} · Unit ${r.unit}`, n: r.learners })),
+                             "label", "n", maxUnit)
+              : empty("Hali hech kim boshlamagan.")))}
+        </div>`);
     }
 
-    // ---- Broadcast ----------------------------------------------------------
-    const BC_STATUS = { running: "⏳ ketmoqda", paused: "⏸ to'xtatilgan",
-                        done: "✅ tugadi", cancelled: "❌ bekor" };
+    // ---- BROADCAST ----------------------------------------------------------
+    const BC_STATUS = {
+      running: ["⏳ ketmoqda", "bg-accent/15 text-accent"],
+      paused: ["⏸ to'xtatilgan", "bg-amber-500/15 text-amber-300"],
+      done: ["✅ tugadi", "bg-emerald-500/15 text-emerald-400"],
+      cancelled: ["❌ bekor", "bg-rose-500/15 text-rose-400"],
+    };
 
     async function showBroadcasts() {
-      loading();
+      loadingCards(4);
       const d = await api("broadcasts/");
       setContent(`
-        <p class="text-[12px] text-muted mb-2">Yangi broadcast botda boshlanadi: xabarni
-          botga <b>forward</b> qiling.</p>
-        <div class="space-y-2">${d.results.map((b) => `
+        <div class="rounded-2xl bg-card border border-line px-4 py-3 text-[12px] text-muted">
+          Yangi broadcast botda boshlanadi: yubormoqchi bo'lgan xabarni botga
+          <b class="text-ink">forward</b> qiling.
+        </div>
+        <div class="space-y-2 mt-2.5">${d.results.map((b) => {
+          const handled = b.sent + b.blocked + b.failed;
+          const [label, cls] = BC_STATUS[b.status] || ["", "bg-slate-500/15 text-muted"];
+          return `
           <div class="rounded-xl bg-card border border-line p-3">
-            <div class="flex justify-between gap-2 text-sm">
-              <span>${b.mode === "copy" ? "📋 Copy" : "📤 Forward"} · ${esc(b.audience)}</span>
-              <span class="text-muted text-[12px]">${esc(BC_STATUS[b.status] || b.status)}</span>
+            <div class="flex justify-between items-center gap-2">
+              <span class="text-sm truncate">${b.mode === "copy" ? "📋 Copy" : "📤 Forward"} · ${esc(b.audience)}</span>
+              <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${cls}">${label}</span>
             </div>
-            <div class="fig text-[11px] text-muted">${esc(b.at)} · ${b.sent + b.blocked + b.failed} / ${b.total}
-              · ✅ ${b.sent} · 🚫 ${b.blocked} · ⚠️ ${b.failed}</div>
+            <div class="h-1.5 rounded-full bg-line/60 overflow-hidden mt-2">
+              <div class="bar h-full bg-accent rounded-full" style="width:${pct(handled, b.total)}%"></div>
+            </div>
+            <div class="fig flex justify-between text-[11px] text-muted mt-1">
+              <span>${handled} / ${b.total} · ✅ ${b.sent} · 🚫 ${b.blocked} · ⚠️ ${b.failed}</span>
+              <span>${esc(b.at)}</span>
+            </div>
             <div class="flex gap-2 mt-2">
               ${b.status === "running" ? `<button data-id="${b.id}" data-act="pause" class="js-bc flex-1 rounded-lg bg-card border border-line py-1.5 text-[12px]">⏸ To'xtatish</button>` : ""}
               ${b.status === "paused" ? `<button data-id="${b.id}" data-act="resume" class="js-bc flex-1 rounded-lg bg-card border border-line py-1.5 text-[12px]">▶️ Davom</button>` : ""}
               ${b.status === "paused" ? `<button data-id="${b.id}" data-act="cancel" class="js-bc flex-1 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-400 py-1.5 text-[12px]">❌ Bekor</button>` : ""}
               ${b.failed ? `<button data-id="${b.id}" data-act="retry" class="js-bc flex-1 rounded-lg bg-card border border-line py-1.5 text-[12px]">🔁 Xatolarni qayta</button>` : ""}
             </div>
-          </div>`).join("") || `<p class="text-sm text-muted text-center py-10">Hali broadcast bo'lmagan.</p>`}</div>`);
+          </div>`; }).join("") || empty("Hali broadcast bo'lmagan.")}</div>`);
       contentEl.querySelectorAll(".js-bc").forEach((el) => el.addEventListener("click", async () => {
+        el.disabled = true;
         await api(`broadcasts/${el.dataset.id}/`, {
           method: "POST", body: JSON.stringify({ action: el.dataset.act }),
         });
+        haptic("success");
         showBroadcasts();
       }));
     }
 
+    // ---- tab bar ------------------------------------------------------------
     let currentTab = "dash";
     const TABS = { dash: showDash, users: showUsers, groups: showGroups,
                    words: showWords, bc: showBroadcasts };
+    const TAB_NAME = { dash: "Bugun", users: "Foydalanuvchilar", groups: "Guruhlar",
+                       words: "So'zlar", bc: "Broadcast" };
+
+    function stamp() {
+      const now = new Date();
+      subtitleEl.textContent =
+        `${TAB_NAME[currentTab]} · yangilandi ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    }
+
     function setTab(name) {
       currentTab = name;
       document.querySelectorAll(".js-tab").forEach((el) => {
@@ -416,7 +580,7 @@
         el.classList.toggle("border-transparent", on);
         el.classList.toggle("text-muted", !on);
       });
-      (TABS[name] || showDash)().catch((e) => {
+      (TABS[name] || showDash)().then(stamp).catch((e) => {
         // 403 is the ordinary answer for a non-admin — say so plainly instead of
         // showing a status code and a retry button that will never work.
         if (e.message === "403") {

@@ -45,3 +45,14 @@ def test_user_detail_dashboard_keys_the_panel_renders():
     dash = user_detail(user.id)["dashboard"]
     assert {"learned", "total", "streak", "accuracy", "missed_days"} <= set(dash)
     assert "pct" in dash["accuracy"] and "count" in dash["missed_days"]
+
+
+def test_user_detail_ships_the_voice_catalogue_for_the_settings_form():
+    """The panel edits every setting the learner has, so it needs the same voice
+    options the learner's own screen offers."""
+    user = User.objects.create(first_name="Ali")
+    TelegramAccount.objects.create(user=user, telegram_id=1)
+    LearningProfile.objects.create(user=user, onboarded=True)
+    voices = user_detail(user.id)["voices"]
+    assert any(v[0] == "en-US-AriaNeural" for v in voices["en"])
+    assert any(v[0].startswith("uz-UZ") for v in voices["uz"])

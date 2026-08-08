@@ -51,3 +51,22 @@ def test_panel_page_loads_without_a_header_because_a_webview_cannot_send_one(cli
     assert "showBroadcasts" in resp.content.decode()
     # ...and the data behind it is still refused
     assert client.get("/panel/api/overview/").status_code == 403
+
+
+def test_panel_uses_every_piece_of_the_learner_payload(client, settings):
+    """The detail API returns activity, trend, error words and eleven settings —
+    the first version of this page showed four numbers and three fields."""
+    settings.ADMIN_IDS = [111]
+    client.force_login(_admin())
+    body = client.get("/panel/").content.decode()
+    for marker in ("settingsForm", "activityStrip", "distribution", "study_weekdays",
+                   "a-envoice", "a-uzvoice", "a-nudge", "a-speak", "error_words"):
+        assert marker in body, marker
+
+
+def test_panel_has_loading_skeletons_and_debounced_search(client, settings):
+    settings.ADMIN_IDS = [111]
+    client.force_login(_admin())
+    body = client.get("/panel/").content.decode()
+    assert "loadingCards" in body and 'class="sk"' in body
+    assert "searchTimer" in body  # typing must not fire a request per keystroke
