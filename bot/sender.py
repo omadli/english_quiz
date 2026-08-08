@@ -99,6 +99,39 @@ def send_exam_prompt(chat_id: int, text: str, webapp_url: str | None = None) -> 
     asyncio.run(_run())
 
 
+def broadcast_progress_markup(broadcast_id: int, status: str) -> InlineKeyboardMarkup | None:
+    """Pause/resume button for a broadcast's progress message. Lives here because
+    every progress edit must re-send it: editMessageText without a markup removes
+    the keyboard, which would strand a running 50k send with no stop button."""
+    if status == "running":
+        button = ("⏸ To'xtatish", f"bc:pause:{broadcast_id}")
+    elif status == "paused":
+        button = ("▶️ Davom ettirish", f"bc:resume:{broadcast_id}")
+    else:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=button[0], callback_data=button[1])
+    ]])
+
+
+def edit_text(chat_id: int, message_id: int, text: str, markup=None) -> None:
+    """Update a progress message in place. Best-effort: the admin may have deleted
+    it, and Telegram rejects an edit that changes nothing."""
+
+    async def _run() -> None:
+        bot = _make_bot()
+        try:
+            await bot.edit_message_text(
+                text=text, chat_id=chat_id, message_id=message_id, reply_markup=markup
+            )
+        except Exception:  # noqa: BLE001 — progress must never break a broadcast
+            pass
+        finally:
+            await bot.session.close()
+
+    asyncio.run(_run())
+
+
 async def _send_quiz_poll(
     bot: Bot,
     chat_id: int,

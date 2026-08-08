@@ -940,7 +940,10 @@ async def test_audience_choice_asks_for_confirmation(mock_count):
 @patch("bot.handlers.admin_broadcast.run_broadcast")
 @patch("bot.handlers.admin_broadcast.start_broadcast")
 async def test_confirm_starts_the_broadcast(mock_start, mock_task):
-    mock_start.return_value = MagicMock(id=7, total=1234, status="running")
+    # progress_text() reads the counters, so the stub needs them all
+    mock_start.return_value = MagicMock(
+        id=7, total=1234, status="running", handled=0, sent=0, blocked=0, failed=0
+    )
     callback = AsyncMock()
     callback.data = "bc:go"
     callback.from_user.id = 111

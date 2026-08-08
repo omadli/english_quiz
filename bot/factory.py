@@ -6,6 +6,7 @@ from aiogram.fsm.storage.redis import RedisStorage
 from bot.config import get_bot_token, get_fsm_redis_url
 from bot.handlers import (
     admin,
+    admin_broadcast,
     books,
     common,
     daily,
@@ -34,6 +35,7 @@ def build_dispatcher() -> Dispatcher:
     dp.message.middleware(UserMiddleware())
     dp.callback_query.middleware(UserMiddleware())
     dp.include_router(admin.router)
+    dp.include_router(admin_broadcast.router)
     dp.include_router(start.router)
     dp.include_router(daily.router)
     dp.include_router(onboarding.router)
