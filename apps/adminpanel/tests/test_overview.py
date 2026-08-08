@@ -73,3 +73,37 @@ def test_overview_endpoint_serves_admins(client, settings):
     resp = client.get("/panel/api/overview/")
     assert resp.status_code == 200
     assert "today" in resp.json() and "trend" in resp.json()
+
+
+def test_overview_includes_the_recent_audit_trail():
+    """An audit log nobody can read is half a feature — the panel shows it."""
+    from apps.adminpanel.models import AdminAction
+
+    target = _learner(9)
+    AdminAction.objects.create(
+        admin_telegram_id=111, action="waive", target_user=target, payload={"sessions": 2}
+    )
+    entry = overview()["recent_actions"][0]
+    assert entry["action"] == "waive"
+    assert entry["target"] == target.full_name
+    assert entry["admin"] == 111
+
+
+def test_audit_timestamps_are_local_not_utc(settings):
+    """Stored UTC rendered raw shows an admin in Tashkent a time 5 hours off."""
+    import datetime
+
+    from django.utils import timezone
+
+    from apps.adminpanel.models import AdminAction
+
+    action = AdminAction.objects.create(admin_telegram_id=111, action="waive")
+    AdminAction.objects.filter(id=action.id).update(
+        created_at=datetime.datetime(2026, 8, 8, 23, 30, tzinfo=datetime.UTC)
+    )
+    shown = overview()["recent_actions"][0]["at"]
+    expected = timezone.localtime(
+        datetime.datetime(2026, 8, 8, 23, 30, tzinfo=datetime.UTC)
+    ).strftime("%d.%m %H:%M")
+    assert shown == expected
+    assert shown != "08.08 23:30"  # i.e. it is not the raw UTC value

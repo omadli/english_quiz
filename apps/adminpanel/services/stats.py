@@ -10,9 +10,9 @@ from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
-from apps.adminpanel.models import DailyStat
+from apps.adminpanel.models import AdminAction, DailyStat
 from apps.learning.models import DailySession, LearningProfile
-from apps.quiz.models import GroupQuizSession
+from apps.quiz.models import GroupQuizParticipant, GroupQuizSession
 
 _PENDING = DailySession.Status.PENDING
 _COMPLETED = DailySession.Status.COMPLETED
@@ -57,7 +57,26 @@ def overview(days: int = 30) -> dict:
             "blocked": TelegramAccount.objects.filter(blocked_bot=True).count(),
         },
         "trend": trend,
+        "recent_actions": recent_actions(),
     }
+
+
+def recent_actions(limit: int = 10) -> list[dict]:
+    """The audit trail, surfaced. Writes were already recorded; without this they
+    were only visible by opening Django admin, which defeats the point."""
+    return [
+        {
+            # localtime(): stored UTC would show an admin in Tashkent times 5h off
+            "at": timezone.localtime(a.created_at).strftime("%d.%m %H:%M"),
+            "admin": a.admin_telegram_id,
+            "action": a.action,
+            # deleted users leave no FK — the name was copied into the payload
+            "target": (
+                a.target_user.full_name if a.target_user else (a.payload or {}).get("name", "")
+            ),
+        }
+        for a in AdminAction.objects.select_related("target_user")[:limit]
+    ]
 
 
 def user_list(q: str = "", status: str = "all", book: int | None = None, page: int = 1) -> dict:
@@ -105,7 +124,7 @@ def user_list(q: str = "", status: str = "all", book: int | None = None, page: i
             "book": p.current_book.number if p.current_book else None,
             "unit": p.current_unit.number if p.current_unit else None,
             "words_per_session": p.words_per_session,
-            "joined": p.user.date_joined.date().isoformat(),
+            "joined": timezone.localtime(p.user.date_joined).date().isoformat(),
         }
         for p in qs.order_by("-user__date_joined")[start:start + PAGE_SIZE]
     ]
@@ -158,7 +177,7 @@ def user_detail(user_id: int) -> dict | None:
         "username": getattr(account, "username", ""),
         "telegram_id": getattr(account, "telegram_id", None),
         "blocked": getattr(account, "blocked_bot", False),
-        "joined": user.date_joined.date().isoformat(),
+        "joined": timezone.localtime(user.date_joined).date().isoformat(),
         "position": {
             "book": profile.current_book.number if profile.current_book else None,
             "unit": profile.current_unit.number if profile.current_unit else None,
@@ -187,9 +206,16 @@ def group_quizzes(page: int = 1) -> dict:
     total = qs.count()
     page = max(1, page)
     start = (page - 1) * PAGE_SIZE
+    page_sessions = list(qs.order_by("-created_at")[start:start + PAGE_SIZE])
+    # One query for every top scorer on the page, not one per session.
+    top_by_session: dict[int, str] = {}
+    for p in GroupQuizParticipant.objects.filter(session__in=page_sessions).order_by(
+        "session_id", "-correct_count", "total_time"
+    ):
+        top_by_session.setdefault(p.session_id, p.full_name)
     rows = []
-    for session in qs.order_by("-created_at")[start:start + PAGE_SIZE]:
-        top = session.participants.order_by("-correct_count", "total_time").first()
+    for session in page_sessions:
+        top = top_by_session.get(session.id, "")
         rows.append({
             "id": session.id,
             "chat_id": session.chat_id,
@@ -197,7 +223,7 @@ def group_quizzes(page: int = 1) -> dict:
             "status": session.status,
             "questions": session.question_count,
             "participants": session.n,
-            "top": top.full_name if top else "",
+            "top": top,
             "created": session.created_at.date().isoformat(),
         })
     return {

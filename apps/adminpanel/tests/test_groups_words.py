@@ -72,3 +72,21 @@ def test_word_stats_only_counts_the_recent_window():
     )
     assert word_stats()["hardest"] == []
     assert word_stats(days=180)["hardest"][0]["en"] == "stale"
+
+
+def test_group_quizzes_does_not_query_per_row(django_assert_max_num_queries):
+    """The top-scorer lookup used to run one query per session — 50 extra queries
+    on every page of the groups tab."""
+    book = Book.objects.create(number=1, title="B1", slug="b1")
+    for i in range(10):
+        session = GroupQuizSession.objects.create(
+            chat_id=-100 - i, book=book, unit_ids=[1], question_count=5,
+            status=GroupQuizSession.Status.FINISHED,
+        )
+        GroupQuizParticipant.objects.create(
+            session=session, telegram_id=i, full_name=f"P{i}", correct_count=i
+        )
+    with django_assert_max_num_queries(4):
+        data = group_quizzes()
+    assert data["total"] == 10
+    assert all(row["top"] for row in data["results"])

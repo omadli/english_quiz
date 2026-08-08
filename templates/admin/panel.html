@@ -155,7 +155,13 @@
         <div class="grid gap-2.5 mt-3 sm:grid-cols-2">
           ${trendCard("Kunlik faol", d.trend, "active_users", "oxirgi 30 kun")}
           ${trendCard("Imtihon aniqligi", d.trend, "accuracy", "to'g'ri javoblar ulushi, %")}
-        </div>`);
+        </div>
+        ${d.recent_actions.length ? `<section class="rounded-2xl bg-card border border-line p-4 mt-3">
+            <h2 class="text-[13px] font-semibold mb-1">Oxirgi admin amallari</h2>
+            ${d.recent_actions.map((a) => `<div class="flex justify-between gap-3 text-[12px] py-0.5">
+                <span class="truncate">${esc(a.action)} → ${esc(a.target || "—")}</span>
+                <span class="fig text-muted shrink-0">${esc(a.at)}</span></div>`).join("")}
+          </section>` : ""}`);
     }
 
     // ---- Foydalanuvchilar ---------------------------------------------------
