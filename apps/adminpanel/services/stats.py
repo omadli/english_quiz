@@ -255,3 +255,22 @@ def word_stats(days: int = 14) -> dict:
         .order_by("current_book__number", "current_unit__number")
     ]
     return {"hardest": hardest, "by_unit": by_unit}
+
+
+def broadcast_list(limit: int = 20) -> list[dict]:
+    from apps.adminpanel.models import Broadcast
+
+    return [
+        {
+            "id": b.id,
+            "mode": b.mode,
+            "audience": b.audience if b.audience != "book" else f"book {b.audience_book}",
+            "status": b.status,
+            "total": b.total,
+            "sent": b.sent,
+            "blocked": b.blocked,
+            "failed": b.failed,
+            "at": timezone.localtime(b.created_at).strftime("%d.%m %H:%M"),
+        }
+        for b in Broadcast.objects.all()[:limit]
+    ]

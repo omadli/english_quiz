@@ -33,6 +33,7 @@
     <button data-tab="users" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">👤 Foydalanuvchilar</button>
     <button data-tab="groups" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">👥 Guruhlar</button>
     <button data-tab="words" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">📚 So'zlar</button>
+    <button data-tab="bc" class="js-tab shrink-0 rounded-xl px-3 py-1.5 text-[13px] font-semibold border border-line">📣 Broadcast</button>
   </nav>
 
   <main id="content" class="px-4 py-4 pb-16 max-w-3xl mx-auto"></main>
@@ -370,8 +371,42 @@
         </section>`);
     }
 
+    // ---- Broadcast ----------------------------------------------------------
+    const BC_STATUS = { running: "⏳ ketmoqda", paused: "⏸ to'xtatilgan",
+                        done: "✅ tugadi", cancelled: "❌ bekor" };
+
+    async function showBroadcasts() {
+      loading();
+      const d = await api("broadcasts/");
+      setContent(`
+        <p class="text-[12px] text-muted mb-2">Yangi broadcast botda boshlanadi: xabarni
+          botga <b>forward</b> qiling.</p>
+        <div class="space-y-2">${d.results.map((b) => `
+          <div class="rounded-xl bg-card border border-line p-3">
+            <div class="flex justify-between gap-2 text-sm">
+              <span>${b.mode === "copy" ? "📋 Copy" : "📤 Forward"} · ${esc(b.audience)}</span>
+              <span class="text-muted text-[12px]">${esc(BC_STATUS[b.status] || b.status)}</span>
+            </div>
+            <div class="fig text-[11px] text-muted">${esc(b.at)} · ${b.sent + b.blocked + b.failed} / ${b.total}
+              · ✅ ${b.sent} · 🚫 ${b.blocked} · ⚠️ ${b.failed}</div>
+            <div class="flex gap-2 mt-2">
+              ${b.status === "running" ? `<button data-id="${b.id}" data-act="pause" class="js-bc flex-1 rounded-lg bg-card border border-line py-1.5 text-[12px]">⏸ To'xtatish</button>` : ""}
+              ${b.status === "paused" ? `<button data-id="${b.id}" data-act="resume" class="js-bc flex-1 rounded-lg bg-card border border-line py-1.5 text-[12px]">▶️ Davom</button>` : ""}
+              ${b.status === "paused" ? `<button data-id="${b.id}" data-act="cancel" class="js-bc flex-1 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-400 py-1.5 text-[12px]">❌ Bekor</button>` : ""}
+              ${b.failed ? `<button data-id="${b.id}" data-act="retry" class="js-bc flex-1 rounded-lg bg-card border border-line py-1.5 text-[12px]">🔁 Xatolarni qayta</button>` : ""}
+            </div>
+          </div>`).join("") || `<p class="text-sm text-muted text-center py-10">Hali broadcast bo'lmagan.</p>`}</div>`);
+      contentEl.querySelectorAll(".js-bc").forEach((el) => el.addEventListener("click", async () => {
+        await api(`broadcasts/${el.dataset.id}/`, {
+          method: "POST", body: JSON.stringify({ action: el.dataset.act }),
+        });
+        showBroadcasts();
+      }));
+    }
+
     let currentTab = "dash";
-    const TABS = { dash: showDash, users: showUsers, groups: showGroups, words: showWords };
+    const TABS = { dash: showDash, users: showUsers, groups: showGroups,
+                   words: showWords, bc: showBroadcasts };
     function setTab(name) {
       currentTab = name;
       document.querySelectorAll(".js-tab").forEach((el) => {

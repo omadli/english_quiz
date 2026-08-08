@@ -129,6 +129,12 @@ docker compose exec web python manage.py setup_periodic_tasks   # nightly rollup
 docker compose exec web python manage.py backfill_stats --days 60   # history for the trend charts
 ```
 
+**Broadcast:** forward a message to the bot as an admin, pick Forward or Copy,
+pick the audience, confirm the count. It runs in the background at
+`BROADCAST_RATE` (25/s — Telegram caps a bot at ~30), survives deploys by
+resuming from a cursor, and can be paused from the progress message or the
+panel's Broadcast tab. Failed recipients are recorded and retryable.
+
 The panel shows the day's funnel (delivered → completed → passed), paused
 learners, signups and activity trends, a searchable user list, per-learner
 settings and controls (move position, waive a backlog, deactivate, delete),

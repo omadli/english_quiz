@@ -8,7 +8,10 @@ from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 
 from apps.accounts.services.adminauth import admin_from_request
+from apps.adminpanel.models import Broadcast
 from apps.adminpanel.services import actions, stats
+from apps.adminpanel.services import broadcast as bc
+from apps.adminpanel.tasks import retry_failed_broadcast, run_broadcast
 
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -102,3 +105,33 @@ def api_groups(request, account):
 @admin_required
 def api_words(request, account):
     return JsonResponse(stats.word_stats())
+
+
+@csrf_exempt
+@admin_required
+def api_broadcasts(request, account):
+    return JsonResponse({"results": stats.broadcast_list()})
+
+
+@csrf_exempt
+@admin_required
+def api_broadcast_action(request, account, broadcast_id: int):
+    """pause/resume/cancel/retry. Starting a new one is bot-only — the source
+    message has to exist in Telegram."""
+    try:
+        payload = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"error": "bad json"}, status=400)
+    action = payload.get("action")
+    if action not in ("pause", "resume", "cancel", "retry"):
+        return JsonResponse({"error": "unknown action"}, status=400)
+    if not Broadcast.objects.filter(id=broadcast_id).exists():
+        return JsonResponse({"error": "not found"}, status=404)
+    if action == "retry":
+        retry_failed_broadcast.delay(broadcast_id)
+        return JsonResponse({"ok": True})
+    status = {"pause": "paused", "resume": "running", "cancel": "cancelled"}[action]
+    bc.set_status(broadcast_id, status)
+    if action == "resume":
+        run_broadcast.delay(broadcast_id)
+    return JsonResponse({"ok": True})
