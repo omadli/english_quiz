@@ -42,11 +42,21 @@ def admin_required(view):
 
 @require_GET  # a page, not an endpoint — keeps admin_required's write path API-only
 @ensure_csrf_cookie  # the SPA reads this cookie back as the X-CSRFToken header
-@admin_required
-def panel(request, account):
-    """The admin SPA. Same page in the Telegram Mini App and in a browser — the
-    difference is only which credential the fetches carry."""
-    return render(request, "admin/panel.html", {"admin_name": account.user.full_name})
+def panel(request):
+    """The admin SPA shell — deliberately NOT admin_required.
+
+    Telegram hands initData to the page in the URL *fragment*, which browsers
+    never send to a server, and a page navigation carries no custom headers. So
+    the Mini App's very first request cannot prove who it is: guarding the shell
+    made the panel button a guaranteed 403 inside Telegram.
+
+    Nothing sensitive lives in this HTML. Every figure arrives through
+    /panel/api/*, which checks ADMIN_IDS on each call, and the page shows a
+    refusal when those come back 403."""
+    account, _via = admin_from_request(request)
+    return render(
+        request, "admin/panel.html", {"admin_name": account.user.full_name if account else ""}
+    )
 
 
 def _int_or_none(value):

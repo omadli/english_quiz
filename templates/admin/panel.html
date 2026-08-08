@@ -417,6 +417,17 @@
         el.classList.toggle("text-muted", !on);
       });
       (TABS[name] || showDash)().catch((e) => {
+        // 403 is the ordinary answer for a non-admin — say so plainly instead of
+        // showing a status code and a retry button that will never work.
+        if (e.message === "403") {
+          setContent(`<div class="text-center py-16 space-y-2">
+               <div class="text-4xl">🔒</div>
+               <p class="text-sm font-semibold">Bu panel faqat adminlar uchun</p>
+               <p class="text-[12px] text-muted">Agar admin bo'lsangiz, hisobingiz ADMIN_IDS
+                 ro'yxatida ekanini tekshiring.</p>
+             </div>`);
+          return;
+        }
         setContent(`<div class="text-center py-12">
              <p class="text-sm text-muted">Ma'lumot olinmadi (${esc(e.message)}).</p>
              <button id="retry" class="mt-3 rounded-xl bg-accent text-accent-ink px-4 py-2 text-sm font-semibold">Qayta urinish</button>

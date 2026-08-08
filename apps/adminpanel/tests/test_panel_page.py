@@ -11,9 +11,13 @@ def _admin(tg_id=111):
     return user
 
 
-def test_panel_page_is_forbidden_without_admin(client, settings):
+def test_panel_shell_is_public_but_its_data_is_not(client, settings):
+    """The shell has to load for a Telegram webview that cannot authenticate its
+    first request; the numbers behind it stay locked."""
     settings.ADMIN_IDS = []
-    assert client.get("/panel/").status_code == 403
+    assert client.get("/panel/").status_code == 200
+    for path in ("overview/", "users/", "groups/", "words/", "broadcasts/"):
+        assert client.get(f"/panel/api/{path}").status_code == 403
 
 
 def test_panel_page_renders_for_admin(client, settings):
@@ -34,3 +38,16 @@ def test_panel_page_wires_every_tab(client, settings):
     for marker in ('api("users/', 'api("groups/', 'api("words/',
                    "showUsers", "showUser", "runAction"):
         assert marker in body
+
+
+def test_panel_page_loads_without_a_header_because_a_webview_cannot_send_one(client, settings):
+    """Telegram puts initData in the URL FRAGMENT, which never reaches the server,
+    and a page navigation carries no custom headers. Guarding the shell server-side
+    made the Mini App button a guaranteed 403. The shell holds no data — every
+    figure comes from the API, which stays guarded."""
+    settings.ADMIN_IDS = [111]
+    resp = client.get("/panel/")
+    assert resp.status_code == 200
+    assert "showBroadcasts" in resp.content.decode()
+    # ...and the data behind it is still refused
+    assert client.get("/panel/api/overview/").status_code == 403
