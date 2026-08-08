@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from apps.adminpanel.models import Broadcast
 from apps.adminpanel.services.audience import audience_count
-from bot.sender import edit_text
+from bot.sender import broadcast_progress_markup, edit_text
 
 _LABELS = {"all": "hamma", "active": "faollar", "book": "kitob bo'yicha"}
 
@@ -74,5 +74,12 @@ def set_status(broadcast_id: int, status: str) -> Broadcast | None:
 
 
 def push_progress(b: Broadcast) -> None:
+    """Always re-send the keyboard: an edit without one removes it, and the pause
+    button has to survive every progress update."""
     if b.progress_chat_id and b.progress_message_id:
-        edit_text(b.progress_chat_id, b.progress_message_id, progress_text(b))
+        edit_text(
+            b.progress_chat_id,
+            b.progress_message_id,
+            progress_text(b),
+            broadcast_progress_markup(b.id, b.status),
+        )

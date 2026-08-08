@@ -12,6 +12,7 @@ from apps.adminpanel.services.broadcast import start as start_broadcast
 from apps.adminpanel.tasks import run_broadcast
 from bot import strings
 from bot.handlers.admin import IsAdmin
+from bot.sender import broadcast_progress_markup as progress_kb
 from bot.states.broadcast import BroadcastStates
 
 router = Router()
@@ -27,14 +28,6 @@ def _kb(rows: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text=text, callback_data=data) for text, data in row]
         for row in rows
     ])
-
-
-def progress_kb(broadcast_id: int, status: str) -> InlineKeyboardMarkup:
-    if status == "running":
-        return _kb([[("⏸ To'xtatish", f"bc:pause:{broadcast_id}")]])
-    if status == "paused":
-        return _kb([[("▶️ Davom ettirish", f"bc:resume:{broadcast_id}")]])
-    return _kb([])
 
 
 @router.message(F.forward_origin)
@@ -103,6 +96,11 @@ async def _confirm(render, state: FSMContext, audience: str, book: int | None, l
 @router.callback_query(F.data == "bc:go")
 async def on_confirm(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
+    if "from_chat_id" not in data:
+        # Second tap on the same button: the first one consumed the state. Without
+        # this it would either crash or start a second send to everyone.
+        await callback.answer()
+        return
     broadcast = await sync_to_async(start_broadcast)(
         admin_telegram_id=callback.from_user.id,
         from_chat_id=data["from_chat_id"],

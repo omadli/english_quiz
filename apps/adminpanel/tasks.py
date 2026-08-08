@@ -33,9 +33,17 @@ def run_broadcast(broadcast_id: int) -> None:
         bc.push_progress(b)
         return
 
-    result = send_chunk(
-        b.mode, b.from_chat_id, b.message_id, [tg for _id, tg in rows], settings.BROADCAST_RATE
-    )
+    try:
+        result = send_chunk(
+            b.mode, b.from_chat_id, b.message_id, [tg for _id, tg in rows], settings.BROADCAST_RATE
+        )
+    except Exception:  # noqa: BLE001 — pause instead of dying "running" and silent
+        # The chain stops here either way; leaving the row RUNNING would show a
+        # broadcast that looks alive, offers no resume button, and never moves.
+        b.status = Broadcast.Status.PAUSED
+        b.save(update_fields=["status", "updated_at"])
+        bc.push_progress(b)
+        raise
 
     with transaction.atomic():
         if result.blocked:

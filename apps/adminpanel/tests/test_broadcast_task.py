@@ -119,3 +119,31 @@ def test_retry_on_a_broadcast_with_no_failures_does_nothing():
     with patch("apps.adminpanel.tasks.send_chunk") as send:
         retry_failed_broadcast(b.id)
     send.assert_not_called()
+
+
+def test_progress_keeps_the_pause_button():
+    """editMessageText without a markup DROPS the keyboard — the first progress
+    update would leave the admin with no way to stop a 50k send."""
+    b = _broadcast()
+    Broadcast.objects.filter(id=b.id).update(progress_chat_id=111, progress_message_id=5)
+    b.refresh_from_db()
+    with patch.object(bc, "edit_text") as edit:
+        bc.push_progress(b)
+    markup = edit.call_args.args[3]
+    assert markup is not None
+    assert markup.inline_keyboard[0][0].callback_data == f"bc:pause:{b.id}"
+
+
+def test_a_crashed_chunk_pauses_instead_of_pretending_to_run(settings):
+    """If a chunk raises, the chain stops. Leaving the row 'running' would show a
+    broadcast that is silently dead and offers no resume button."""
+    settings.BROADCAST_CHUNK = 10
+    _learner(1)
+    b = _broadcast()
+    with patch("apps.adminpanel.tasks.send_chunk", side_effect=RuntimeError("redis gone")), \
+         patch("apps.adminpanel.tasks.run_broadcast.apply_async") as again, \
+         pytest.raises(RuntimeError):
+        run_broadcast(b.id)  # re-raised on purpose: the traceback belongs in the logs
+    b.refresh_from_db()
+    assert b.status == Broadcast.Status.PAUSED  # ...but the row is safe to resume
+    again.assert_not_called()

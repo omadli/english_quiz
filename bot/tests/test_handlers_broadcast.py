@@ -94,3 +94,17 @@ async def test_resume_button_restarts_the_chain(mock_set, mock_task):
     await ab.on_resume(callback)
     assert mock_set.call_args.args == (7, "running")
     mock_task.delay.assert_called_once_with(7)
+
+
+@patch("bot.handlers.admin_broadcast.run_broadcast")
+@patch("bot.handlers.admin_broadcast.start_broadcast")
+async def test_double_tap_on_confirm_starts_nothing_twice(mock_start, mock_task):
+    """The state is cleared on the first tap; a second one must not crash on the
+    missing data, and must certainly not start a second 50k send."""
+    callback = AsyncMock()
+    callback.data = "bc:go"
+    state = AsyncMock()
+    state.get_data.return_value = {}  # already consumed
+    await ab.on_confirm(callback, state)
+    mock_start.assert_not_called()
+    mock_task.delay.assert_not_called()
