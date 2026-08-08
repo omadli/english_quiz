@@ -107,6 +107,33 @@ Users send `/book` and pick a volume to download it as a PDF — the uploaded
 `Book.pdf` if one exists, otherwise a vocabulary PDF generated on the fly from
 the book's words.
 
+## Admin panel
+
+One page — `/panel/` — served three ways: the bot's `/admin` command opens it as
+a Mini App, and it is the same page in a browser after the normal `/login/`.
+Django's own admin stays at `/admin/` for raw CRUD.
+
+Access comes from `.env`, never from the database:
+
+```
+ADMIN_IDS=1334765613        # comma separated; empty means nobody
+ROLLUP_HOUR=2               # optional, nightly stats rollup (default 2)
+EXAM_PASS_RATIO=0.6         # optional, the exam bar the pacing gate uses
+```
+
+After deploying, once:
+
+```bash
+docker compose exec web python manage.py migrate
+docker compose exec web python manage.py setup_periodic_tasks   # nightly rollup_daily_stats
+docker compose exec web python manage.py backfill_stats --days 60   # history for the trend charts
+```
+
+The panel shows the day's funnel (delivered → completed → passed), paused
+learners, signups and activity trends, a searchable user list, per-learner
+settings and controls (move position, waive a backlog, deactivate, delete),
+group quizzes and the hardest words. Every write is recorded in `AdminAction`.
+
 ## Full stack (Docker)
 
 ```bash

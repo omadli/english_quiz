@@ -202,3 +202,32 @@ def test_missed_day_still_counts_after_the_sweep_marks_it_missed(learner):
 
     s3, _ = _deliver(learner, _day(3))
     assert _is_debt(s3)
+
+
+def test_paused_delivery_marks_the_session_as_repeat(learner):
+    """The panel counts paused learners with WHERE repeat = true — the flag must
+    be written at delivery time, not derived per row."""
+    _skipped(learner, _day(1))
+    _skipped(learner, _day(2))
+    session, _ = _deliver(learner, _day(3))
+    session.refresh_from_db()
+    assert session.repeat is True
+    assert deliver_mod.is_repeat_day(session) is True
+
+
+def test_normal_delivery_is_not_a_repeat(learner):
+    session, _ = _deliver(learner, _day(1))
+    session.refresh_from_db()
+    assert session.repeat is False
+
+
+def test_waived_days_are_not_owed(learner):
+    """Admin 'pauzani ochish': the day stays in history exactly as it was, but it
+    no longer holds the gate shut."""
+    s1 = _skipped(learner, _day(1))
+    s2 = _skipped(learner, _day(2))
+    DailySession.objects.filter(id__in=[s1.id, s2.id]).update(waived=True)
+
+    s3, send3 = _deliver(learner, _day(3))
+    assert _words(s3) == ["w7", "w8", "w9"]  # new words, gate open
+    assert "to'xtatildi" not in send3.call_args.args[1]

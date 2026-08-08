@@ -61,4 +61,13 @@ class Command(BaseCommand):
             defaults={"crontab": sweep_cron, "interval": None,
                       "task": "apps.learning.tasks.sweep_missed_sessions"},
         )
+        rollup_cron, _ = CrontabSchedule.objects.get_or_create(
+            minute="0", hour=str(settings.ROLLUP_HOUR),
+            day_of_week="*", day_of_month="*", month_of_year="*",
+        )
+        PeriodicTask.objects.update_or_create(
+            name="rollup_daily_stats",
+            defaults={"crontab": rollup_cron, "interval": None,
+                      "task": "apps.adminpanel.tasks.rollup_daily_stats"},
+        )
         self.stdout.write(self.style.SUCCESS("periodic tasks registered"))

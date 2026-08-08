@@ -54,3 +54,15 @@ def test_setup_registers_nudge_tasks():
     # idempotent
     call_command("setup_periodic_tasks")
     assert PeriodicTask.objects.filter(name="dispatch_study_nudges").count() == 1
+
+
+def test_setup_registers_rollup_crontab():
+    from django_celery_beat.models import PeriodicTask
+
+    call_command("setup_periodic_tasks")
+    task = PeriodicTask.objects.get(name="rollup_daily_stats")
+    assert task.task == "apps.adminpanel.tasks.rollup_daily_stats"
+    assert task.crontab is not None
+    # idempotent
+    call_command("setup_periodic_tasks")
+    assert PeriodicTask.objects.filter(name="rollup_daily_stats").count() == 1
