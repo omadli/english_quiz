@@ -129,6 +129,11 @@ MISSED_SWEEP_HOUR = env.int("MISSED_SWEEP_HOUR", default=1)  # daily stale-sessi
 
 ROLLUP_HOUR = env.int("ROLLUP_HOUR", default=2)  # nightly DailyStat rollup
 
+# Broadcast. Telegram caps a bot at ~30 messages/second overall, so more workers
+# do not help — they only produce 429s. Chunks are small so a deploy loses one.
+BROADCAST_RATE = env.float("BROADCAST_RATE", default=25.0)
+BROADCAST_CHUNK = env.int("BROADCAST_CHUNK", default=500)
+
 # Admin panel (/panel/) — Telegram user ids, comma separated. Empty = nobody.
 ADMIN_IDS = [
     int(x) for x in env.list("ADMIN_IDS", default=[]) if str(x).strip().lstrip("-").isdigit()
