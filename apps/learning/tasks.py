@@ -81,13 +81,14 @@ def dispatch_study_nudges() -> None:
 
 @shared_task
 def dispatch_pre_exam_nudges() -> None:
-    url = exam_webapp_url()
     for session in due_pre_exam_nudges(timezone.now()):
         account = getattr(session.user, "telegram", None)
         if account is None or account.blocked_bot:
             continue
-        try:
-            send_exam_prompt(account.telegram_id, strings.NUDGE_PRE_EXAM, url)
+        try:  # per-session URL — one shared url would send everyone to the first session
+            send_exam_prompt(
+                account.telegram_id, strings.NUDGE_PRE_EXAM, exam_webapp_url(session)
+            )
         except Exception:  # best-effort
             pass
         mark_pre_exam_nudged(session)
@@ -95,13 +96,14 @@ def dispatch_pre_exam_nudges() -> None:
 
 @shared_task
 def dispatch_post_exam_reminders() -> None:
-    url = exam_webapp_url()
     for session in due_post_exam_reminders(timezone.now()):
         account = getattr(session.user, "telegram", None)
         if account is None or account.blocked_bot:
             continue
         try:
-            send_exam_prompt(account.telegram_id, strings.EXAM_REMINDER_POST, url)
+            send_exam_prompt(
+                account.telegram_id, strings.EXAM_REMINDER_POST, exam_webapp_url(session)
+            )
         except Exception:  # best-effort
             pass
         mark_exam_stage(session, 3)

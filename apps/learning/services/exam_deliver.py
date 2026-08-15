@@ -8,18 +8,21 @@ from bot import strings
 from bot.sender import send_exam_prompt, send_quiz_poll
 
 
-def exam_webapp_url() -> str | None:
+def exam_webapp_url(session: DailySession | None = None) -> str | None:
+    """Deep link into the Mini App exam. With `session`, the link opens THAT exam:
+    a prompt sent last night and tapped this morning must not start today's fresh
+    words. Without one (the ☑️ menu button) the app picks the oldest open exam."""
     base = settings.WEBAPP_URL
     if not base:
         return None
-    return f"{base}{'&' if '?' in base else '?'}view=exam"
+    tail = f"&session={session.id}" if session is not None else ""
+    return f"{base}{'&' if '?' in base else '?'}view=exam{tail}"
 
 
 def prompt_exam(user_id: int) -> DailySession | None:
     """Start-gate: send a '▶️ Boshlash' prompt (opens the sectioned Mini App exam)
     instead of dumping quiz polls. Falls back to the bot-poll exam if no WEBAPP_URL."""
-    url = exam_webapp_url()
-    if url is None:
+    if exam_webapp_url() is None:
         return run_exam(user_id)  # no Mini App configured → the old bot-poll exam
     session = (
         DailySession.objects.select_related("user__telegram")
@@ -33,7 +36,7 @@ def prompt_exam(user_id: int) -> DailySession | None:
     if account is None or account.blocked_bot:
         return None
     try:
-        send_exam_prompt(account.telegram_id, strings.EXAM_PROMPT, url)
+        send_exam_prompt(account.telegram_id, strings.EXAM_PROMPT, exam_webapp_url(session))
     except TelegramForbiddenError:
         account.blocked_bot = True
         account.save(update_fields=["blocked_bot", "updated_at"])
@@ -56,7 +59,7 @@ def run_exam(user_id: int) -> DailySession | None:
     if account is None or account.blocked_bot:
         return None
 
-    words = select_exam_words(session, settings.EXAM_REVIEW_CAP)
+    words = select_exam_words(session)
     if not words:
         return None
 

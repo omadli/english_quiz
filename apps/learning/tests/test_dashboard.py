@@ -47,6 +47,12 @@ def test_dashboard_learned_streak_accuracy():
     assert d["accuracy"] == {"correct": 2, "answered": 3, "pct": 67}
     assert d["error_words"][0]["en"] == "w3" and d["error_words"][0]["wrong"] == 1
 
+    # missed twice in the SAME exam (quiz + writing) is one exam's mistake — the
+    # dashboard and Takrorlash must not print different numbers for one word
+    ExamQuestion.objects.create(daily_session=s, word=words[2], question_type="uz_en",
+                                poll_id="p4", correct_option=0, is_correct=False)
+    assert build_dashboard(user)["error_words"][0]["wrong"] == 1
+
 
 def test_dashboard_missed_days_respects_studydays_and_first_activity():
     user = User.objects.create(first_name="Kid")

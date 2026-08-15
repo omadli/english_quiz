@@ -124,6 +124,8 @@ WEBAPP_URL = env("WEBAPP_URL", default="")
 
 # Evening exam (Phase 2b)
 EXAM_WINDOW_MINUTES = env.int("EXAM_WINDOW_MINUTES", default=60)
+# How many SRS-due words the Mini App's Takrorlash list offers alongside the
+# missed ones. (It used to pad the daily exam, which doubled its length.)
 EXAM_REVIEW_CAP = env.int("EXAM_REVIEW_CAP", default=10)
 MISSED_SWEEP_HOUR = env.int("MISSED_SWEEP_HOUR", default=1)  # daily stale-session sweep
 

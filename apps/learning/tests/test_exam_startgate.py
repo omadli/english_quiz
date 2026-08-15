@@ -28,7 +28,10 @@ def test_prompt_exam_sends_button_and_sets_stage(settings):
     with patch.object(exam_deliver, "send_exam_prompt") as send:
         result = exam_deliver.prompt_exam(user.id)
     send.assert_called_once()
-    assert "view=exam" in send.call_args.args[2]  # Boshlash opens the Mini App exam
+    url = send.call_args.args[2]
+    assert "view=exam" in url  # Boshlash opens the Mini App exam
+    # ...and THIS session — tapped the next morning it must not start today's words
+    assert f"session={session.id}" in url
     session.refresh_from_db()
     assert session.exam_stage == 2
     assert session.status == DailySession.Status.DELIVERED  # NOT dumped as polls

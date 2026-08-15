@@ -153,6 +153,15 @@
     // book's bold target word (<strong>) renders, while all else stays safe.
     const richText = (s) => esc(s).replace(/&lt;(\/?)(b|strong|i|em)&gt;/gi, "<$1$2>");
     const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((x) => x[1]);
+    // Definitions usually contain the word itself — blank it out wherever the
+    // definition is only a hint and the word is the answer. Mirrors the server's
+    // Word.hint_definition (same rule: 4+ letters swallow derived forms); keep the
+    // two in step if either changes.
+    const maskWord = (def, en) => {
+      const w = (en || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!w) return def || "";
+      return (def || "").replace(new RegExp(`\\b${w}${en.length >= 4 ? "\\w*" : "(s|es|ed|ing|d)?"}\\b`, "gi"), "…");
+    };
 
     // All data lives under /webapp/api/, but the page is also served at /kitoblar/,
     // so relative "api/…" would resolve wrong there. Anchor every data call here.
@@ -472,13 +481,58 @@
       contentEl.querySelectorAll(".js-book").forEach((el) => el.addEventListener("click", () =>
         showGameUnits({ id: el.dataset.id, number: el.dataset.num, title: el.dataset.title })));
     }
-    async function showGameUnits(book) {
-      loading(); setHeader(book.title, "Bo'limni tanlang"); setBack(showGamesHome);
+    // Multi-unit picker: tap units to toggle, or grab a whole 1-10 / 11-20 range.
+    // Games then draw a random sample across everything selected — practising one
+    // unit at a time stops being useful once a learner is 10 units in.
+    async function showGameUnits(book, preset) {
+      loading(); setHeader(book.title, "Bo'limlarni tanlang"); setBack(showGamesHome);
       const { units } = await getJSON(`api/units/${book.id}/`);
-      setContent("px-4 py-4 pb-24 grid grid-cols-6 gap-2",
-        units.map((u) => `<button data-id="${u.id}" data-n="${u.number}" class="js-gunit aspect-square grid place-items-center rounded-xl bg-card border border-line text-sm font-semibold active:scale-90 transition">${u.number}</button>`).join(""));
-      contentEl.querySelectorAll(".js-gunit").forEach((el) => el.addEventListener("click", () =>
-        showGamePick(book, { id: el.dataset.id, number: el.dataset.n })));
+      if (!units.length) return message("Bu kitobda bo'lim yo'q.");
+      const sel = new Set(preset || []);
+      const ranges = [];  // 1-10, 11-20, … over the actual unit list
+      for (let i = 0; i < units.length; i += 10) ranges.push(units.slice(i, i + 10));
+
+      function render() {
+        const chips = ranges.map((r, i) => {
+          const on = r.every((u) => sel.has(u.id));
+          return `<button data-r="${i}" class="js-grange rounded-full border px-3 py-1.5 text-[12px] font-semibold ${on ? "bg-accent text-accent-ink border-accent" : "bg-card border-line text-muted"}">${r[0].number}-${r[r.length - 1].number}</button>`;
+        }).join("");
+        const picked = units.filter((u) => sel.has(u.id));
+        const words = picked.reduce((n, u) => n + (u.word_count || 0), 0);
+        setContent("px-4 py-4 pb-24 space-y-3",
+          `<div class="flex flex-wrap gap-2">${chips}
+             <button id="g-all" class="rounded-full border px-3 py-1.5 text-[12px] font-semibold ${sel.size === units.length ? "bg-accent text-accent-ink border-accent" : "bg-card border-line text-muted"}">Barchasi</button></div>
+           <div class="grid grid-cols-6 gap-2">${units.map((u) => `<button data-id="${u.id}" class="js-gunit aspect-square grid place-items-center rounded-xl border text-sm font-semibold active:scale-90 transition ${sel.has(u.id) ? "bg-accent text-accent-ink border-accent" : "bg-card border-line"}">${u.number}</button>`).join("")}</div>
+           <button id="g-go" class="w-full rounded-2xl font-semibold py-3.5 transition ${sel.size ? "bg-accent text-accent-ink active:scale-[.99]" : "bg-card border border-line text-muted"}">${sel.size ? `▶️ Mashqni boshlash · ${picked.length} bo'lim, ${words} so'z` : "Bo'lim tanlang"}</button>`);
+        contentEl.querySelectorAll(".js-gunit").forEach((el) => el.addEventListener("click", () => {
+          const id = Number(el.dataset.id);
+          sel.has(id) ? sel.delete(id) : sel.add(id);
+          render();
+        }));
+        contentEl.querySelectorAll(".js-grange").forEach((el) => el.addEventListener("click", () => {
+          const r = ranges[el.dataset.r];
+          const on = r.every((u) => sel.has(u.id));  // whole range on → tapping clears it
+          r.forEach((u) => (on ? sel.delete(u.id) : sel.add(u.id)));
+          render();
+        }));
+        document.getElementById("g-all").addEventListener("click", () => {
+          const all = sel.size === units.length;
+          sel.clear();
+          if (!all) units.forEach((u) => sel.add(u.id));
+          render();
+        });
+        document.getElementById("g-go").addEventListener("click", () => sel.size && startUnitGames(book, [...sel]));
+      }
+      render();
+    }
+    async function startUnitGames(book, unitIds) {
+      loading(); setHeader(`${unitIds.length} ta bo'lim`, "O'yinni tanlang");
+      setBack(() => showGameUnits(book, unitIds));  // back keeps the selection
+      let words = [];
+      try { words = (await getJSON(`api/words/?units=${unitIds.join(",")}`)).words || []; }
+      catch (e) { return message("So'zlarni yuklab bo'lmadi."); }
+      if (words.length < 4) return message("O'yin uchun so'z yetarli emas.");
+      gameMenu(words, () => startUnitGames(book, unitIds));
     }
     // Reusable 5-game menu for any word set (unit games, today's exam). Caller sets header/back.
     function gameMenu(words, back) {
@@ -497,12 +551,6 @@
       document.getElementById("g-spell").addEventListener("click", () => startSpell(words, back));
       document.getElementById("g-speech").addEventListener("click", () => startSpeech(words, back));
       document.getElementById("g-shadow").addEventListener("click", () => startShadow(words, back));
-    }
-    async function showGamePick(book, unit) {
-      loading(); setHeader(`Unit ${unit.number}`, "O'yinni tanlang"); setBack(() => showGameUnits(book));
-      const { words } = await getJSON(`api/words/${unit.id}/`);
-      if (words.length < 4) return message("O'yin uchun so'z yetarli emas.");
-      gameMenu(words, () => showGamePick(book, unit));
     }
 
     // ---- BUGUN tab (today's morning task + exam) ---------------------------
@@ -588,17 +636,27 @@
       return res.json();
     }
     const EX_LABEL = { quiz: "Test", writing: "Yozish", listening: "Tinglash", speaking: "Gapirish" };
+    // Which of the open exams a deep link opens. The bot's buttons carry their own
+    // session id, so a prompt sent last night and tapped this morning opens THAT
+    // exam and not today's fresh words; an unknown id opens nothing (the caller
+    // falls back to the Bugun tab). Without an id — the ☑️ menu button, or messages
+    // sent before session ids existed — the makeup goes first: it expires tonight.
+    // Covered by apps/catalog/tests/test_webapp_js.py.
+    function pickExam(list, sessionId) {
+      if (sessionId) return list.find((e) => String(e.session_id) === String(sessionId));
+      return list.find((e) => e.kind === "makeup") || list[0];
+    }
     async function showExam(exam, orToday) {
       setHeader("Imtihon", "Bo'limli imtihon"); setBack(() => setTab("today")); loading();
       // `orToday`: opened from the ?view=exam deep link. If there's nothing to take
       // (already done, or words not delivered yet), land on the today page rather
       // than a dead-end message — that page explains the state and offers actions.
-      if (!exam) {  // no exam handed in — fetch and default to today's (else the makeup)
+      if (!exam) {  // no exam handed in — fetch and pick
         let data;
         try { data = await apiExam(); } catch (e) {
           return orToday ? setTab("today") : message("Imtihon hozircha ochilmadi.");
         }
-        exam = (data.exams || [])[0];
+        exam = pickExam(data.exams || [], _session);
       }
       if (!exam) {
         return orToday ? setTab("today") : message("Bugungi imtihon yo'q — so'zlar kelgach ochiladi. 🌅");
@@ -608,9 +666,14 @@
       (exam.sections || []).forEach((s) => s.questions.forEach((q) => queue.push({ kind: s.kind, q })));
       if (!queue.length) return message("Bu imtihonда savol yo'q.");
       const answers = [];
-      let i = 0;
-      function record(answer) {
-        answers.push({ word_id: queue[i].q.word_id, kind: queue[i].kind, answer: answer || "" });
+      let i = 0, shownAt = Date.now();  // per-question timer — the history shows it
+      // `at`: when the learner actually answered. MCQ waits 220 ms on the highlight
+      // before recording, and that pause is the app's, not their thinking time.
+      function record(answer, at) {
+        answers.push({
+          word_id: queue[i].q.word_id, kind: queue[i].kind, answer: answer || "",
+          ms: (at || Date.now()) - shownAt,
+        });
         i++;
         (i >= queue.length) ? finish() : render();
       }
@@ -637,13 +700,15 @@
         contentEl.querySelectorAll(".js-xopt").forEach((el) => el.addEventListener("click", () => {
           if (contentEl.dataset.answered) return;
           contentEl.dataset.answered = "1";
+          const at = Date.now();
           el.classList.add("ring-2", "ring-accent");
           if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
-          setTimeout(() => { delete contentEl.dataset.answered; record(el.dataset.v); }, 220);
+          setTimeout(() => { delete contentEl.dataset.answered; record(el.dataset.v, at); }, 220);
         }));
       }
       function render() {
         const { kind, q } = queue[i];
+        shownAt = Date.now();
         setHeader(`${EX_LABEL[kind]} · ${i + 1}/${queue.length}`, "");
         if (kind === "quiz") {
           setContent("px-4 py-5 pb-24 space-y-3", progress() +
@@ -683,8 +748,9 @@
             mic.classList.add("a-listen"); heard.textContent = "🎙 Tinglanmoqda…";
             rec.onresult = (e) => {
               const t = (e.results[0][0].transcript || "").trim();
+              const at = Date.now();
               heard.textContent = "🗣 " + t; mic.classList.remove("a-listen");
-              setTimeout(() => record(t), 500);
+              setTimeout(() => record(t, at), 500);
             };
             rec.onerror = () => { mic.classList.remove("a-listen"); busy = false; heard.textContent = "Qaytadan urinib ko'ring."; };
             rec.start();
@@ -962,7 +1028,7 @@
     }
 
     // ---- dashboard (stats + inline-SVG charts) -----------------------------
-    function dashboardHTML(d) {
+    function dashboardHTML(d, own) {
       const mini = (v, u, l) => `<div><div class="text-[22px] font-extrabold tracking-tight tnum">${v}<span class="text-[13px] text-muted font-semibold">${u || ""}</span></div><div class="text-[11px] text-muted mt-0.5">${l}</div></div>`;
       const card = (title, inner) => `<div class="dh-card"><h3 class="text-[14px] font-bold mb-2.5"><span class="sect-mark">${title}</span></h3>${inner}</div>`;
       // accuracy trend — single-hue bars, height = daily accuracy, last day emphasized
@@ -995,13 +1061,19 @@
         </div>
         ${card("Aniqlik trendi", trend)}
         ${card("Faollik — 30 kun", `<div class="dh-cal">${cells}</div>${legend}<div class="text-[11px] text-muted mt-2.5">Bajarilmagan kunlar: <b class="text-ink">${d.missed_days.count}</b></div>`)}
-        ${card("Takrorlash kerak", errs)}`;
+        ${card("Takrorlash kerak", errs + (own
+          ? `<button id="dh-review" class="mt-2.5 w-full rounded-xl bg-card border border-line py-2 text-[12px] font-semibold text-accent active:scale-[.99] transition">Hammasini ko'rish va mashq qilish →</button>`
+          : ""))}`;
     }
+    // `own`: the guardian's ward view reuses this markup, and its Takrorlash link
+    // would open the GUARDIAN's own word list — so the link is added only here.
     async function loadDashboard(boxId, url) {
       const box = document.getElementById(boxId);
       if (!box) return;
       if (!initData) { box.innerHTML = `<p class="text-center text-xs text-muted py-8">Statistika Telegram ilovasi ichida ko'rinadi.</p>`; return; }
-      try { box.innerHTML = dashboardHTML(await getJSON(url)); } catch (e) { box.innerHTML = ""; }
+      try { box.innerHTML = dashboardHTML(await getJSON(url), boxId === "dash"); } catch (e) { box.innerHTML = ""; }
+      const rev = document.getElementById("dh-review");
+      if (rev) rev.addEventListener("click", showMistakes);
     }
     async function showWardDashboard(id, name) {
       setHeader(name, "Dashboard"); setBack(() => showProfile());
@@ -1013,11 +1085,115 @@
       setHeader("Profil", "Statistika va sozlamalar"); setBack(null);
       setContent("px-4 py-5 pb-24 space-y-4",
         `<div id="dash" class="space-y-3"><p class="text-center text-xs text-muted py-8">Yuklanmoqda…</p></div>
+         <div class="grid grid-cols-2 gap-2.5">
+           <button id="p-history" class="rounded-2xl bg-card border border-line px-3 py-3.5 text-sm font-semibold active:scale-[.99] transition">📜 Imtihonlar tarixi</button>
+           <button id="p-mistakes" class="rounded-2xl bg-card border border-line px-3 py-3.5 text-sm font-semibold active:scale-[.99] transition">🔁 Takrorlash</button>
+         </div>
          <div id="settings"></div>
          <div id="wards"></div>`);
+      document.getElementById("p-history").addEventListener("click", showHistory);
+      document.getElementById("p-mistakes").addEventListener("click", showMistakes);
       loadDashboard("dash", "api/dashboard/");
       loadSettings();
       loadWards();
+    }
+
+    // ---- Imtihonlar tarixi -------------------------------------------------
+    const HISTORY_LIMIT = 30;  // mirrors history.exam_history(limit=…)
+    const fmtMs = (ms) => !ms ? "—"
+      : ms < 60000 ? `${Math.round(ms / 1000)} s`
+      : `${Math.floor(ms / 60000)} daq ${Math.round((ms % 60000) / 1000)} s`;
+    const fmtDate = (iso) => iso.split("-").reverse().join(".");
+    const okClass = (ok) => ok ? "text-emerald-400" : "text-rose-400";
+
+    function historyRow(h) {
+      const secs = h.sections.map((s) => `${s.label} ${s.correct}/${s.total}`).join(" · ");
+      const tone = h.passed ? "text-accent" : "text-amber-300";
+      return `<button data-id="${h.session_id}" class="js-hrow w-full text-left rounded-2xl bg-card border border-line p-3.5 active:scale-[.99] transition">
+        <div class="flex items-baseline justify-between gap-2">
+          <div class="text-[14px] font-bold">${fmtDate(h.date)}${h.time ? ` · ${h.time}` : ""}</div>
+          <div class="text-[15px] font-black ${tone}">${h.score}/${h.total}<span class="text-[11px] font-semibold text-muted"> ${h.pct}%</span></div>
+        </div>
+        <div class="text-[11px] text-muted mt-0.5">${h.unit ? `Kitob ${h.book} · Unit ${h.unit} · ` : ""}${fmtMs(h.ms)}${h.late ? " · ⏳ kechikkan" : ""}</div>
+        <div class="text-[11px] text-muted mt-1">${esc(secs)}</div>
+      </button>`;
+    }
+
+    async function showHistory() {
+      setHeader("Imtihonlar tarixi", "Urinishlar ro'yxati"); setBack(() => setTab("profile")); loading();
+      let items = [];
+      try { items = (await getJSON("api/history/")).items || []; } catch (e) { return message("Yuklab bo'lmadi."); }
+      if (!items.length) return message("Hali imtihon topshirilmagan.");
+      // The API caps the list — say so instead of silently showing a slice.
+      const capped = items.length >= HISTORY_LIMIT
+        ? `<p class="text-center text-[11px] text-muted pt-1">So'nggi ${HISTORY_LIMIT} ta imtihon ko'rsatilgan.</p>` : "";
+      setContent("px-4 py-4 pb-24 space-y-2.5", items.map(historyRow).join("") + capped);
+      contentEl.querySelectorAll(".js-hrow").forEach((el) =>
+        el.addEventListener("click", () => showHistoryDetail(el.dataset.id)));
+    }
+
+    async function showHistoryDetail(sessionId) {
+      setHeader("Imtihon tafsiloti", ""); setBack(showHistory); loading();
+      let h;
+      try { h = await getJSON(`api/history/?session_id=${sessionId}`); } catch (e) { return message("Topilmadi."); }
+      setHeader(fmtDate(h.date), h.unit ? `Kitob ${h.book} · Unit ${h.unit}` : "Imtihon");
+      const secCards = h.sections.map((s) => `
+        <div class="rounded-xl bg-card border border-line px-3 py-2.5">
+          <div class="text-[12px] text-muted">${s.label}</div>
+          <div class="text-[15px] font-bold ${okClass(s.wrong === 0)}">${s.correct}/${s.total}</div>
+          <div class="text-[10px] text-muted">${fmtMs(s.ms)}</div>
+        </div>`).join("");
+      const wordRows = h.words.map((w) => {
+        const chips = w.answers.map((a) => `<span class="rounded-full px-2 py-0.5 text-[10px] ${a.correct ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}">${a.correct ? "✅" : "❌"} ${esc(a.label)}${a.ms ? ` · ${fmtMs(a.ms)}` : ""}</span>`).join(" ");
+        // Only a wrong answer needs showing — what they typed is the useful part.
+        const given = w.answers.filter((a) => !a.correct && a.answer)
+          .map((a) => `<div class="text-[11px] text-muted mt-0.5">${esc(a.label)}: “${esc(a.answer)}”</div>`).join("");
+        return `<div class="rounded-2xl bg-card border ${w.wrong ? "border-rose-400/30" : "border-line"} p-3">
+          <div class="flex items-baseline justify-between gap-2">
+            <div class="text-[15px] font-bold text-emerald-400">${esc(w.en)}</div>
+            <div class="text-[12px] text-muted">${fmtMs(w.ms)}</div>
+          </div>
+          <div class="text-[13px] text-rose-400 font-semibold">${esc(w.uz)}</div>
+          <div class="flex flex-wrap gap-1 mt-1.5">${chips}</div>${given}
+        </div>`;
+      }).join("");
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="rounded-2xl bg-card border border-line p-4 flex items-center justify-between">
+           <div>
+             <div class="text-[13px] text-muted">${h.time ? `${h.time} · ` : ""}${fmtMs(h.ms)}</div>
+             <div class="text-[12px] ${h.passed ? "text-accent" : "text-amber-300"} font-semibold mt-0.5">${h.passed ? "✅ O'tdi" : "⚠️ O'tish balidan past"}${h.late ? " · ⏳ kechikkan" : ""}</div>
+           </div>
+           <div class="text-3xl font-black tracking-tight">${h.score}<span class="text-muted text-lg">/${h.total}</span></div>
+         </div>
+         <div class="grid grid-cols-3 gap-2">${secCards}</div>
+         <div class="text-[12px] text-muted pt-1">So'zlar bo'yicha (xatolar birinchi)</div>
+         ${wordRows}`);
+    }
+
+    // ---- Takrorlash: xato qilingan + takrorlash vaqti kelgan so'zlar --------
+    async function showMistakes() {
+      setHeader("Takrorlash", "Xatolar va takrorlash"); setBack(() => setTab("profile")); loading();
+      let words = [];
+      try { words = (await getJSON("api/review/")).words || []; } catch (e) { return message("Yuklab bo'lmadi."); }
+      if (!words.length) return message("Takrorlaydigan so'z yo'q — barakalla! 🎉");
+      // The games need 4 words for distractors — same guard the unit games use.
+      const practice = words.length >= 4
+        ? `<button id="m-practice" class="w-full rounded-2xl bg-accent text-accent-ink font-semibold py-3.5 active:scale-[.99] transition">🎮 Shu so'zlar bilan mashq qilish</button>`
+        : `<div class="text-center text-[12px] text-muted">Mashq uchun kamida 4 ta so'z kerak.</div>`;
+      const wrongN = words.filter((w) => !w.due).length, dueN = words.length - wrongN;
+      const parts = [wrongN ? `<span class="hl">${wrongN} ta</span> xato so'z` : "", dueN ? `<span class="hl">${dueN} ta</span> takrorlash vaqti kelgan` : ""].filter(Boolean);
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="rounded-2xl bg-card border border-line p-4">
+           <div class="text-[15px] font-bold">🔁 ${parts.join(" + ")}</div>
+           <p class="text-[12px] text-muted mt-0.5">Ko'p xato qilinganlari yuqorida. O'tkazib yuborilgan kunlarning so'zlari ham shu ro'yxatga qaytadi (mashq har safar shulardan tasodifiy tanlaydi).</p>
+         </div>` + practice +
+        words.map((w) => `${wordCard(w)}<div class="text-[11px] pl-1 -mt-1.5 ${w.due ? "text-muted" : "text-rose-400"}">${w.due ? "🔁 takrorlash vaqti keldi" : `❌ ${w.wrong} ta imtihonda xato`}</div>`).join(""));
+      bindWordCards();
+      const btn = document.getElementById("m-practice");
+      if (btn) btn.addEventListener("click", () => {
+        setHeader("Mashq", "O'yinni tanlang"); setBack(showMistakes);
+        gameMenu(words, showMistakes);
+      });
     }
 
     // ---- games (client-side; reuse the selected words) ---------------------
@@ -1089,7 +1265,7 @@
         const w = qs[i];
         setHeader(`Yozish ${i + 1}/${qs.length}`, `Ball: ${score}`);
         setContent("px-4 py-6 pb-24 space-y-4",
-          `<div class="text-center"><div class="text-xl font-semibold">${esc(w.uz)}</div>${w.definition ? `<div class="text-xs text-muted mt-1">${esc(w.definition)}</div>` : ""}</div>
+          `<div class="text-center"><div class="text-xl font-semibold">${esc(w.uz)}</div>${w.definition ? `<div class="text-xs text-muted mt-1">${esc(maskWord(w.definition, w.en))}</div>` : ""}</div>
            <input id="sp" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="done" placeholder="Inglizcha yozing…" class="w-full rounded-2xl bg-card border border-line px-4 py-3 text-[15px] text-ink outline-none" />
            <button id="sp-check" class="w-full rounded-2xl bg-accent text-accent-ink font-semibold py-3">Tekshirish</button>
            <p id="sp-res" class="text-center text-sm"></p>`);
@@ -1371,7 +1547,8 @@
         .forEach((el) => el.classList.add("hidden"));
     }
 
-    const _view = new URLSearchParams(location.search).get("view");
+    const _params = new URLSearchParams(location.search);
+    const _view = _params.get("view"), _session = _params.get("session");
     // Boot gate: learned set + settings load in parallel, first render waits for both
     // so the first speaker tap already knows the chosen voice. Both are capped —
     // a hung request must never leave the app on a blank screen.

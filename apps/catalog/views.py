@@ -86,6 +86,22 @@ def api_words(request, unit_id: int):
     return JsonResponse({"words": [_word_payload(w) for w in words]})
 
 
+def api_practice_words(request):
+    """A random word sample across several units — the practice games' word pool.
+
+    `?units=3,4,5`. Sampled server-side and capped: picking 30 units would
+    otherwise ship ~900 full word payloads to play a 10-question game."""
+    from apps.quiz.services.questions import sample_words
+
+    ids = [int(p) for p in request.GET.get("units", "").split(",") if p.strip().isdigit()][:100]
+    if not ids:
+        return JsonResponse({"error": "no units"}, status=400)
+    raw = request.GET.get("limit") or ""
+    limit = min(max(int(raw) if raw.isdigit() else 60, 4), 200)
+    words = sample_words(ids, limit)
+    return JsonResponse({"words": [_word_payload(w, with_context=True) for w in words]})
+
+
 def api_voice_sample(request):
     """Return a short MP3 sample of a TTS voice so users can preview it before choosing."""
     from apps.learning.services.audio import voice_sample
@@ -338,6 +354,40 @@ def api_submit_exam(request):
     result = submit_exam(session, answers)
     result["late"] = is_late
     return JsonResponse(result)
+
+
+@csrf_exempt  # auth is the initData HMAC, not a session cookie
+def api_history(request):
+    """Past exams: the list, or one exam's word-by-word detail with `?session_id=`."""
+    profile = _profile_from_request(request)
+    if profile is None:
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    from apps.learning.services.history import exam_detail, exam_history
+
+    session_id = request.GET.get("session_id") or ""
+    if session_id.isdigit():
+        detail = exam_detail(profile.user, int(session_id))
+        if detail is None:
+            return JsonResponse({"error": "not found"}, status=404)
+        return JsonResponse(detail)
+    return JsonResponse({"items": exam_history(profile.user)})
+
+
+@csrf_exempt  # auth is the initData HMAC, not a session cookie
+def api_review(request):
+    """The Takrorlash list: words missed in exams + words due for review (which is
+    how an unsubmitted day's words come back). Same word shape the word browser
+    uses, so the practice games take it unchanged."""
+    profile = _profile_from_request(request)
+    if profile is None:
+        return JsonResponse({"error": "unauthorized"}, status=401)
+    from apps.learning.services.history import review_words
+
+    words = [
+        {**_word_payload(word, with_context=True), "wrong": wrong, "due": due}
+        for word, wrong, due in review_words(profile.user)
+    ]
+    return JsonResponse({"words": words})
 
 
 @csrf_exempt  # auth is the initData HMAC, not a session cookie

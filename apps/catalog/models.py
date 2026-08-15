@@ -97,5 +97,21 @@ class Word(TimeStampedModel):
     def book(self) -> Book:
         return self.unit.book
 
+    @property
+    def hint_definition(self) -> str:
+        """The definition with the word itself blanked out — dictionary definitions
+        usually contain the word ("When someone is afraid, they feel fear"), and
+        wherever the definition is shown as a HINT the word is the answer.
+
+        From 4 letters up the whole derived word goes ("agree" also blanks
+        "agreement", "agreeing"); shorter words are masked exactly, or "be" would
+        eat "before". ponytail: no lemmatiser, so irregular forms (run → ran)
+        still slip through — mirrored in the Mini App's `maskWord`."""
+        if not self.definition:
+            return ""
+        tail = r"\w*" if len(self.en) >= 4 else r"(s|es|ed|ing|d)?"
+        pattern = rf"\b{re.escape(self.en)}{tail}\b"
+        return re.sub(pattern, "…", self.definition, flags=re.IGNORECASE)
+
     def __str__(self) -> str:
         return f"{self.en} — {self.uz}"

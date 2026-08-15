@@ -5,7 +5,12 @@ from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
 from apps.learning.models import DailySession, LearningProfile
-from apps.learning.tasks import dispatch_practice_polls, dispatch_study_nudges
+from apps.learning.tasks import (
+    dispatch_post_exam_reminders,
+    dispatch_practice_polls,
+    dispatch_pre_exam_nudges,
+    dispatch_study_nudges,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -43,3 +48,35 @@ def test_dispatch_practice_polls_sends_anonymous(mock_learners, mock_pick, mock_
     dispatch_practice_polls()
     assert mock_poll.call_count == 1
     assert mock_poll.call_args.kwargs.get("is_anonymous") is True
+
+
+@patch("apps.learning.tasks.send_exam_prompt")
+def test_exam_reminders_link_each_learner_to_their_own_session(mock_send, settings):
+    """The URL is built per learner: one hoisted url would send everybody to the
+    first learner's exam."""
+    settings.WEBAPP_URL = "https://x/webapp/"
+    sessions = []
+    for tid in (301, 302):
+        u = _learner(tid)
+        sessions.append(DailySession.objects.create(
+            user=u, date=timezone.localdate(), status=DailySession.Status.DELIVERED, exam_stage=2
+        ))
+    with patch("apps.learning.tasks.due_post_exam_reminders", return_value=sessions):
+        dispatch_post_exam_reminders()
+    sent = {c.args[0]: c.args[2] for c in mock_send.call_args_list}
+    assert f"session={sessions[0].id}" in sent[301]
+    assert f"session={sessions[1].id}" in sent[302]
+
+
+@patch("apps.learning.tasks.send_exam_prompt")
+def test_pre_exam_nudge_carries_its_session(mock_send, settings):
+    settings.WEBAPP_URL = "https://x/webapp/"
+    u = _learner(303)
+    s = DailySession.objects.create(
+        user=u, date=timezone.localdate(), status=DailySession.Status.DELIVERED
+    )
+    with patch("apps.learning.tasks.due_pre_exam_nudges", return_value=[s]):
+        dispatch_pre_exam_nudges()
+    assert f"session={s.id}" in mock_send.call_args.args[2]
+    s.refresh_from_db()
+    assert s.pre_exam_nudged is True

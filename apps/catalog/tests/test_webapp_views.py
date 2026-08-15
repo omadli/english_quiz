@@ -49,6 +49,26 @@ def test_api_words_returns_rich_payload(client):
     assert "image" in w
 
 
+def test_api_practice_words_samples_across_units(client):
+    """The games' pool: several units at once, sampled and capped."""
+    book, unit = _seed()
+    unit2 = Unit.objects.create(book=book, number=2)
+    for i in range(2, 12):
+        Word.objects.create(unit=unit2, en=f"w{i}", uz=f"u{i}", order=i)
+
+    url = reverse("webapp_practice_words")
+    assert client.get(url).status_code == 400  # no units → nothing to practise
+
+    words = client.get(url, {"units": f"{unit.id},{unit2.id}"}).json()["words"]
+    assert len(words) == 11  # every word of both units, under the default cap
+    assert {w["unit"] for w in words} == {1, 2}  # context comes along for the cards
+
+    capped = client.get(url, {"units": f"{unit.id},{unit2.id}", "limit": "5"}).json()["words"]
+    assert len(capped) == 5
+    # Junk in the query string must not 500 — ids are filtered, limit falls back.
+    assert client.get(url, {"units": f"x,{unit2.id}", "limit": "abc"}).status_code == 200
+
+
 def test_api_search_matches_en_and_uz(client):
     _seed()
     assert len(client.get(reverse("webapp_search"), {"q": "afr"}).json()["words"]) == 1

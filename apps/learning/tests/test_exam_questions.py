@@ -54,26 +54,43 @@ def test_build_questions_respects_type_filter(book_words):
     assert {q["question_type"] for q in qs} == {"en_uz"}
 
 
-def test_select_exam_words_includes_day_and_due_reviews(book_words):
+def test_select_exam_words_is_only_the_days_words(book_words):
+    """SRS-due words must NOT be folded in — that doubled the daily exam."""
     _, unit, words = book_words
     user = User.objects.create(first_name="T")
     session = DailySession.objects.create(user=user, date=timezone.now().date())
-    # day words: w1, w2
-    for i, w in enumerate(words[:2], start=1):
+    for i, w in enumerate(words[:2], start=1):  # day words: w1, w2
         SessionWord.objects.create(daily_session=session, word=w, order=i)
-    # a due review word: w5 (learning, next_review yesterday)
-    WordProgress.objects.create(
+    WordProgress.objects.create(  # a due review word — no longer pulled into the exam
         user=user, word=words[4], status=WordProgress.Status.LEARNING,
         next_review=timezone.now().date() - datetime.timedelta(days=1),
     )
-    # a not-due word: w6 (next_review tomorrow) — excluded
-    WordProgress.objects.create(
-        user=user, word=words[5], status=WordProgress.Status.LEARNING,
-        next_review=timezone.now().date() + datetime.timedelta(days=1),
+    assert [w.en for w in select_exam_words(session)] == ["w1", "w2"]
+
+
+def test_def_word_prompt_does_not_spell_the_answer(book_words):
+    _, _, words = book_words
+    word = words[0]
+    word.definition = f"A {word.en} is what {word.en}s do."
+    word.save(update_fields=["definition"])
+    q = build_questions([word], types=["def_word"])[0]
+    assert word.en not in q["prompt"] and "…" in q["prompt"]
+
+
+def test_hint_definition_masks_derived_forms_but_not_lookalikes(book_words):
+    _, unit, _ = book_words
+    agree = Word.objects.create(
+        unit=unit, en="agree", uz="rozi", order=20,
+        definition="If you agree, you reach an agreement by agreeing — not aggressively.",
     )
-    result = select_exam_words(session, review_cap=10)
-    ens = [w.en for w in result]
-    assert "w1" in ens and "w2" in ens   # day words
-    assert "w5" in ens                    # due review
-    assert "w6" not in ens                # not due
-    assert len(ens) == len(set(ens))      # deduped
+    hint = agree.hint_definition
+    assert "agree" not in hint and "agreement" not in hint and "agreeing" not in hint
+    assert "aggressively" in hint  # a different word that merely starts alike survives
+
+    be = Word.objects.create(
+        unit=unit, en="be", uz="bo'lmoq", order=21,
+        definition="To be before the others; being first.",
+    )
+    # short words take inflections only ("being"), never any word that merely
+    # starts with them — otherwise "be" would swallow "before"
+    assert "before" in be.hint_definition and "being" not in be.hint_definition

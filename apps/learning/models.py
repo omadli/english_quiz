@@ -195,6 +195,13 @@ class ExamQuestion(TimeStampedModel):
     chosen_option = models.PositiveSmallIntegerField(null=True, blank=True)
     is_correct = models.BooleanField(null=True, blank=True)
     answered_at = models.DateTimeField(null=True, blank=True)
+    # History fields — Mini App exam only, blank/null on the older bot-poll rows.
+    # `question_type` can't say which section asked it: it collapses quiz+listening
+    # into en_uz and writing+speaking into uz_en, so "was the error in listening or
+    # in writing?" is unanswerable without this.
+    section = models.CharField(max_length=10, blank=True)
+    answer_text = models.CharField(max_length=200, blank=True)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ("id",)

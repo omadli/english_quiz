@@ -34,7 +34,7 @@ def pending_questions(session_id: int) -> list[dict]:
         elif q.question_type == "uz_en":
             prompt = word.uz
         else:
-            prompt = word.definition or word.en
+            prompt = word.hint_definition or word.uz  # never spell the answer in the question
         items.append({
             "id": q.id, "prompt": prompt[:300], "options": q.options,
             "correct_option": q.correct_option, "explanation": word_explanation(word),

@@ -3,10 +3,9 @@ import random
 import re
 
 from django.conf import settings
-from django.utils import timezone
 
 from apps.catalog.models import Word
-from apps.learning.models import DailySession, ExamQuestion, WordProgress
+from apps.learning.models import DailySession, ExamQuestion
 
 _TYPES = [ExamQuestion.QType.EN_UZ, ExamQuestion.QType.UZ_EN, ExamQuestion.QType.DEF_WORD]
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -36,19 +35,14 @@ def word_explanation(word: Word) -> str:
     return f"<b>{en}</b>{pos}{ipa}{uz}{definition}{src}{handle}"
 
 
-def select_exam_words(session: DailySession, review_cap: int) -> list[Word]:
-    """The session's words plus up to review_cap SRS-due review words, deduped."""
-    day_words = list(session.words.all())
-    seen = {w.pk for w in day_words}
-    today = timezone.now().date()
-    due = (
-        Word.objects.filter(progress__user=session.user, progress__next_review__lte=today)
-        .exclude(progress__status=WordProgress.Status.NEW)
-        .exclude(pk__in=seen)
-        .distinct()
-        .order_by("progress__next_review")[:review_cap]
-    )
-    return day_words + list(due)
+def select_exam_words(session: DailySession) -> list[Word]:
+    """Exactly the day's own words — nothing else.
+
+    SRS-due words used to be folded in (up to `EXAM_REVIEW_CAP`), which doubled
+    the exam: 10 delivered words → 20 in the pool → 20 quiz + 10 writing + 10
+    listening = 40 questions a day. Missed words are practised in Takrorlash
+    instead."""
+    return list(session.words.all())
 
 
 def _distractors(word: Word, field: str, count: int) -> list[str]:
@@ -80,8 +74,8 @@ def _question_for(word: Word, qtype: str) -> dict:
         prompt = word.uz
         correct = word.en
         options = [correct, *_distractors(word, "en", 3)]
-    else:  # DEF_WORD
-        prompt = word.definition or word.en
+    else:  # DEF_WORD — the definition is the question, so it must not spell the answer
+        prompt = word.hint_definition or word.uz
         correct = word.en
         options = [correct, *_distractors(word, "en", 3)]
 

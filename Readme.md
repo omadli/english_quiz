@@ -63,10 +63,21 @@ Audio combining needs `ffmpeg` (bundled in the Docker image; install locally if
 running the worker outside Docker).
 
 The `worker` + `beat` services also run the evening exam: at each user's
-`exam_time`, `dispatch_evening_exams` sends native quiz polls over the day's
-words (+ SRS-due reviews); the bot's poll-answer handler grades them and
-updates each word's SM-2 schedule; `finalize_due_exams` closes the session
-after `EXAM_WINDOW_MINUTES` and sends the daily report.
+`exam_time`, `dispatch_evening_exams` prompts the Mini App exam (or, without a
+`WEBAPP_URL`, sends native quiz polls) over **that day's words only** — 10
+delivered words → 10 quiz + 5 writing + 5 listening = 20 questions. Every exam
+button carries its own `?view=exam&session=<id>`, so a prompt read the next
+morning opens that exam and not today's new words. The bot's poll-answer handler
+grades polls and updates each word's SM-2 schedule; `finalize_due_exams` closes
+the session after `EXAM_WINDOW_MINUTES` and sends the daily report.
+
+(Speaking is opt-in and adds a fourth half-section: with it on, 10 words → 25.)
+
+Every answer is kept (`ExamQuestion.section` / `answer_text` / `duration_ms`), so
+the Mini App's Profil tab can show **Imtihonlar tarixi** (`/webapp/api/history/`,
+one exam's detail with `?session_id=`) and **Takrorlash** (`/webapp/api/review/` —
+missed words plus SRS-due ones, capped by `EXAM_REVIEW_CAP`; that due half is how
+an unsubmitted day's words come back, since the exam itself covers only the day).
 
 ## Group quiz
 

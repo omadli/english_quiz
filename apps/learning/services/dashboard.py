@@ -36,7 +36,9 @@ def build_dashboard(user, days: int = 30) -> dict:
         {"en": r["word__en"], "uz": r["word__uz"], "wrong": r["wrong"]}
         for r in ExamQuestion.objects.filter(daily_session__user=user, is_correct=False)
         .values("word__en", "word__uz")
-        .annotate(wrong=Count("id"))
+        # EXAMS the word was missed in, not questions — one word can be missed in
+        # quiz AND writing on the same day, and Takrorlash counts it the same way.
+        .annotate(wrong=Count("daily_session", distinct=True))
         .order_by("-wrong")[:10]
     ]
 

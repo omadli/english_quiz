@@ -20,8 +20,9 @@ def _local_today(profile: LearningProfile) -> datetime.date:
 
 def _resurrect_words(user_id: int, session: DailySession, today: datetime.date) -> None:
     """Push a missed session's not-yet-known words back into SRS review so they
-    resurface in future exams (via select_exam_words) instead of being orphaned
-    behind the learning pointer."""
+    resurface in Takrorlash (`history.review_words` reads `next_review`) instead of
+    being orphaned behind the learning pointer. The exam itself only covers the
+    day's own words, so this list is their only way back."""
     word_ids = list(session.words.values_list("id", flat=True))
     if not word_ids:
         return

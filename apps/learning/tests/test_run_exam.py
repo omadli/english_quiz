@@ -5,7 +5,13 @@ from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount, User
 from apps.catalog.models import Book, Unit, Word
-from apps.learning.models import DailySession, ExamQuestion, LearningProfile, SessionWord
+from apps.learning.models import (
+    DailySession,
+    ExamQuestion,
+    LearningProfile,
+    SessionWord,
+    WordProgress,
+)
 from apps.learning.services import exam_deliver
 
 pytestmark = pytest.mark.django_db
@@ -31,6 +37,11 @@ def delivered_session():
 @patch("apps.learning.services.exam_deliver.send_quiz_poll")
 def test_run_exam_sends_polls_and_records_questions(mock_poll, delivered_session):
     user, session = delivered_session
+    # a due review word must NOT be pulled in — the poll exam covers the day only
+    WordProgress.objects.create(
+        user=user, word=Word.objects.get(en="w6"), status=WordProgress.Status.LEARNING,
+        next_review=timezone.now().date(),
+    )
     mock_poll.side_effect = [f"poll-{i}" for i in range(10)]
     result = exam_deliver.run_exam(user.id)
     assert result is not None

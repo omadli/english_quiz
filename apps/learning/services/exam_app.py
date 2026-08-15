@@ -67,10 +67,11 @@ def open_exam_sessions(profile) -> list[tuple[str, DailySession]]:
 def build_exam(session: DailySession, profile) -> dict:
     """The sectioned exam payload for the Mini App (no correct answers leaked).
 
-    Sizes scale to the exam pool (chosen daily words + due SRS review): quiz covers
-    EVERY word; writing/listening/speaking each cover half. So 10 words → 10/5/5,
-    20 words → 20/10/10 — not the old fixed 5/3/3."""
-    words = select_exam_words(session, settings.EXAM_REVIEW_CAP)
+    Sizes scale to the day's words: quiz covers EVERY word, writing and listening
+    each cover half (rounded DOWN — an 11-question day beats a 13-question one).
+    So 10 words → 10 + 5 + 5 = 20 questions, 5 words → 5 + 2 + 2 = 9.
+    Speaking is opt-in and adds a fourth half on top: 10 words → 25, not 20."""
+    words = select_exam_words(session)
     if not words:
         return {"sections": []}
     half = max(1, len(words) // 2)
@@ -88,7 +89,7 @@ def build_exam(session: DailySession, profile) -> dict:
             for w in quiz_words
         ]},
         {"kind": "writing", "questions": [
-            {"word_id": w.id, "uz": w.uz, "definition": w.definition,
+            {"word_id": w.id, "uz": w.uz, "definition": w.hint_definition,
              "len": len(w.en), "first": w.en[:1]}
             for w in sample(half)
         ]},
@@ -116,6 +117,15 @@ def _result(session: DailySession) -> dict:
     }
 
 
+def _ms(value) -> int | None:
+    """Per-question time comes from the client — clamp it (0…1h) so a wrong clock
+    or a hand-crafted request can't poison the history stats."""
+    try:
+        return min(max(int(value), 0), 3_600_000)
+    except (TypeError, ValueError):
+        return None
+
+
 def _check(word: Word, kind: str, answer: str) -> bool:
     target = _norm(getattr(word, _ANSWER_FIELD[kind]))
     got = _norm(answer)
@@ -133,22 +143,22 @@ def submit_exam(session: DailySession, answers: list[dict]) -> dict:
 
     words = {w.id: w for w in Word.objects.filter(id__in={a.get("word_id") for a in answers})}
     per_word: dict[int, list[bool]] = {}
-    created = 0
     for a in answers:
         word = words.get(a.get("word_id"))
         kind = a.get("kind")
         if word is None or kind not in _ANSWER_FIELD:
             continue
-        correct = _check(word, kind, a.get("answer", ""))
+        given = str(a.get("answer", ""))
+        correct = _check(word, kind, given)
         ExamQuestion.objects.update_or_create(
             poll_id=f"app:{session.id}:{kind}:{word.id}",
             defaults={
                 "daily_session": session, "word": word, "question_type": _KIND_TYPE[kind],
                 "options": [], "correct_option": 0, "chosen_option": 0 if correct else 1,
                 "is_correct": correct, "answered_at": timezone.now(),
+                "section": kind, "answer_text": given[:200], "duration_ms": _ms(a.get("ms")),
             },
         )
-        created += 1
         per_word.setdefault(word.id, []).append(correct)
 
     for wid, results in per_word.items():  # SM-2 once per word (correct iff right in every section)
@@ -158,7 +168,10 @@ def submit_exam(session: DailySession, answers: list[dict]) -> dict:
     # so an early daytime attempt lifts the task to 'learned' status.
     mark_learned(session.user, list(per_word.keys()))
 
-    session.total = created
+    # Count the ROWS, not the posted answers: a client that posts the same
+    # (word, section) twice writes one row (poll_id is unique), and an inflated
+    # total would make the report's score disagree with the history screen.
+    session.total = ExamQuestion.objects.filter(daily_session=session).count()
     session.save(update_fields=["total", "updated_at"])
     finalize_exam(session)  # recomputes score from is_correct + COMPLETED + report + streak
     session.refresh_from_db()

@@ -147,3 +147,31 @@ def test_submit_rejects_two_day_old_session(client, settings):
         content_type="application/json", HTTP_X_TELEGRAM_INIT_DATA=_init(42),
     )
     assert r.status_code == 400  # retry window is one day only
+
+
+def test_history_and_mistakes_endpoints(client, settings):
+    settings.BOT_TOKEN = TOKEN
+    _user, session, words = _make(timezone.localdate())
+    body = {"session_id": session.id, "answers": [
+        {"word_id": words[0].id, "kind": "quiz", "answer": words[0].uz, "ms": 1200},
+        {"word_id": words[1].id, "kind": "listening", "answer": "nope", "ms": 3000},
+    ]}
+    client.post(
+        "/webapp/api/exam/submit/", data=json.dumps(body),
+        content_type="application/json", HTTP_X_TELEGRAM_INIT_DATA=_init(42),
+    )
+    assert client.get("/webapp/api/history/").status_code == 401  # initData or nothing
+
+    items = client.get("/webapp/api/history/", HTTP_X_TELEGRAM_INIT_DATA=_init(42)).json()["items"]
+    assert len(items) == 1 and items[0]["score"] == 1 and items[0]["ms"] == 4200
+
+    detail = client.get(
+        f"/webapp/api/history/?session_id={session.id}", HTTP_X_TELEGRAM_INIT_DATA=_init(42)
+    ).json()
+    assert [w["en"] for w in detail["words"]][0] == words[1].en  # the missed word leads
+
+    r = client.get("/webapp/api/review/", HTTP_X_TELEGRAM_INIT_DATA=_init(42))
+    missed = r.json()["words"]
+    assert [w["en"] for w in missed] == [words[1].en]
+    # game-ready word payload + why it's on the list
+    assert missed[0]["uz"] and missed[0]["wrong"] == 1 and missed[0]["due"] is False
