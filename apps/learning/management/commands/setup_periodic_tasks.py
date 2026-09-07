@@ -70,4 +70,13 @@ class Command(BaseCommand):
             defaults={"crontab": rollup_cron, "interval": None,
                       "task": "apps.adminpanel.tasks.rollup_daily_stats"},
         )
+        backup_cron, _ = CrontabSchedule.objects.get_or_create(
+            minute="0", hour=str(settings.BACKUP_HOUR),
+            day_of_week="*", day_of_month="*", month_of_year="*",
+        )
+        PeriodicTask.objects.update_or_create(
+            name="send_db_backup",
+            defaults={"crontab": backup_cron, "interval": None,
+                      "task": "apps.adminpanel.tasks.send_db_backup"},
+        )
         self.stdout.write(self.style.SUCCESS("periodic tasks registered"))

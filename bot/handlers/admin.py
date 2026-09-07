@@ -13,6 +13,7 @@ from django.conf import settings
 from apps.accounts.models import User
 from apps.accounts.services.adminauth import is_admin
 from apps.adminpanel.services.stats import overview
+from apps.adminpanel.tasks import send_db_backup
 from bot import strings
 
 router = Router()
@@ -42,8 +43,9 @@ def panel_url() -> str | None:
     return base.split("/webapp")[0].rstrip("/") + "/panel/"
 
 
-@router.message(Command("admin"))
+@router.message(Command("admin", "stats"))
 async def cmd_admin(message: Message, user: User) -> None:
+    """/stats is the same screen under the name people reach for."""
     data = await sync_to_async(overview)()
     text = strings.ADMIN_STATS.format(
         today_new=data["today"]["new_users"],
@@ -62,3 +64,11 @@ async def cmd_admin(message: Message, user: User) -> None:
             InlineKeyboardButton(text="📊 Panel", web_app=WebAppInfo(url=url))
         ]])
     await message.answer(text, reply_markup=markup)
+
+
+@router.message(Command("backup"))
+async def cmd_backup(message: Message) -> None:
+    """On-demand copy of the 02:00 job. The worker does the dump — pg_dump on a
+    big database would otherwise stall the bot."""
+    await sync_to_async(send_db_backup.delay)()
+    await message.answer(strings.BACKUP_QUEUED)

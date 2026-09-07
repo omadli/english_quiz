@@ -31,5 +31,7 @@ jobs:
             git reset --hard origin/main
             git lfs pull
             docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+            # Beat schedules live in the DB — a new one only exists once this runs.
+            docker compose -f compose.yaml -f compose.prod.yaml exec -T web python manage.py setup_periodic_tasks
             docker image prune -f
             docker compose -f compose.yaml -f compose.prod.yaml ps

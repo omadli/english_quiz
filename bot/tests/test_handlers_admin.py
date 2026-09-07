@@ -46,3 +46,13 @@ def test_panel_url_is_derived_from_the_webapp_url(settings):
     assert admin.panel_url() == "https://english.omadli.uz/panel/"
     settings.WEBAPP_URL = ""
     assert admin.panel_url() is None
+
+
+def test_stats_is_an_alias_of_admin():
+    commands = {
+        c
+        for handler in admin.router.message.handlers
+        for f in handler.filters
+        for c in getattr(f.callback, "commands", ())
+    }
+    assert {"admin", "stats"} <= commands

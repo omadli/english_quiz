@@ -76,6 +76,7 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/english_quiz
       REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/0  # /backup enqueues a task for the worker
       RUN_MIGRATIONS: "0"
     depends_on:
       db: {condition: service_healthy}

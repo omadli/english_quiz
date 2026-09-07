@@ -140,6 +140,12 @@ BROADCAST_CHUNK = env.int("BROADCAST_CHUNK", default=500)
 ADMIN_IDS = [
     int(x) for x in env.list("ADMIN_IDS", default=[]) if str(x).strip().lstrip("-").isdigit()
 ]
+# Nightly DB backup -> the super admin (the FIRST id in ADMIN_IDS) in a DM.
+BACKUP_HOUR = env.int("BACKUP_HOUR", default=2)
+# Telegram's Bot API caps a file at 20 MB one way and 50 MB the other, so 20 is
+# the number that is safe in both directions. Bigger dumps are split into parts.
+BACKUP_PART_MB = env.int("BACKUP_PART_MB", default=20)
+
 # A day only counts as done (and unlocks the next words) at this score ratio.
 # MCQ sections alone are worth ~60-75% of an exam, so this is reachable without
 # the writing/speaking sections — raise it if learners are coasting.

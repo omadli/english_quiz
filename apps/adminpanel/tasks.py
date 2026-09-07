@@ -1,3 +1,7 @@
+import html
+import tempfile
+from pathlib import Path
+
 from celery import shared_task
 from django.conf import settings
 from django.db import transaction
@@ -6,15 +10,45 @@ from django.utils import timezone
 
 from apps.accounts.models import TelegramAccount
 from apps.adminpanel.models import Broadcast, BroadcastFailure
+from apps.adminpanel.services import backup
 from apps.adminpanel.services import broadcast as bc
 from apps.adminpanel.services.audience import audience_chunk
 from apps.adminpanel.services.rollup import rollup_day, yesterday
+from bot import strings
 from bot.broadcast_sender import send_chunk
+from bot.sender import send_document, send_text
 
 
 @shared_task
 def rollup_daily_stats() -> None:
     rollup_day(yesterday())
+
+
+@shared_task
+def send_db_backup() -> str:
+    """Nightly pg_dump into the super admin's private chat — the first ADMIN_IDS
+    entry. A backup that dies quietly is worse than none, so a failure reports
+    itself to the same chat before the task raises."""
+    chat_id = next(iter(settings.ADMIN_IDS), None)
+    if chat_id is None:
+        return "no admins"  # nothing to send to; an empty ADMIN_IDS is config, not a crash
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = backup.dump_database(Path(tmp))
+            size_mb = dump.stat().st_size / 1024 / 1024
+            parts = backup.split_file(dump, settings.BACKUP_PART_MB * 1024 * 1024)
+            send_text(chat_id, strings.BACKUP_READY.format(
+                name=dump.name, size=f"{size_mb:.1f}", count=len(parts),
+                split=strings.BACKUP_SPLIT_HINT.format(name=dump.name)
+                if len(parts) > 1 else "",
+            ))
+            for part in parts:
+                send_document(chat_id, part.read_bytes(), part.name)
+        return f"{len(parts)} file(s), {size_mb:.1f} MB"
+    except Exception as exc:  # noqa: BLE001 — a silent backup failure is the whole risk
+        detail = getattr(exc, "stderr", "") or str(exc)
+        send_text(chat_id, strings.BACKUP_FAILED.format(error=html.escape(detail[-500:])))
+        raise
 
 
 @shared_task

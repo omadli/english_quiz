@@ -214,6 +214,18 @@ ADMIN_STATS = (
     "· Pauzada: <b>{paused}</b> · Bloklagan: <b>{blocked}</b>"
 )
 
+BACKUP_READY = (
+    "🗄 <b>DB backup</b>\n\n"
+    "📄 <code>{name}</code>\n"
+    "📦 {size} MB · {count} ta fayl\n\n"
+    "<b>Tiklash:</b>{split}\n"
+    "<code>pg_restore -c --if-exists -d english_quiz {name}</code>"
+)
+# &gt; — HTML parse mode; a bare '>' risks a "can't parse entities" rejection.
+BACKUP_SPLIT_HINT = "\n<code>cat {name}.part* &gt; {name}</code>"
+BACKUP_FAILED = "⚠️ <b>Backup muvaffaqiyatsiz</b>\n\n<code>{error}</code>"
+BACKUP_QUEUED = "🗄 Backup tayyorlanmoqda… tayyor bo'lgach shu yerga yuboraman."
+
 BC_ASK_MODE = (
     "📣 <b>Broadcast</b>\n\nBu xabarni qanday yuboraman?\n\n"
     "📤 <b>Forward</b> — manbasi ko'rinadi\n📋 <b>Copy</b> — manbasiz, toza xabar"
