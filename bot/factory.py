@@ -14,6 +14,7 @@ from bot.handlers import (
     guardian,
     leaderboard,
     menu,
+    mywords,
     onboarding,
     quiz,
     quiz_control,
@@ -46,6 +47,7 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(relations.router)
     dp.include_router(guardian.router)
     dp.include_router(leaderboard.router)
+    dp.include_router(mywords.router)
     dp.include_router(books.router)
     dp.include_router(menu.router)
     dp.include_router(words.router)

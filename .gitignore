@@ -137,3 +137,6 @@ db.sqlite3
 
 # Tailwind build output (generated in Docker via the standalone CLI)
 /static/css/app.css
+
+# Generated word audio stays local — the server syncs its own copy
+media/audio/
