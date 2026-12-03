@@ -115,3 +115,44 @@ class Word(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.en} — {self.uz}"
+
+
+class ShadowClip(models.Model):
+    """A short YouTube segment (5-20s) of a famous speaker for shadowing practice.
+
+    The video is never downloaded — the Mini App embeds YouTube's own player
+    (allowed by its terms), so content stays free and copyright-safe. The
+    transcript is curated by an admin, word for word as spoken.
+    """
+
+    class Category(models.TextChoices):
+        SPEECH = "speech", "Nutq"
+        MOVIE = "movie", "Kino"
+        INTERVIEW = "interview", "Intervyu"
+        SONG = "song", "Qo'shiq"
+
+    class Level(models.TextChoices):
+        A2 = "A2", "A2"
+        B1 = "B1", "B1"
+        B2 = "B2", "B2"
+        C1 = "C1", "C1"
+
+    title = models.CharField(max_length=120)
+    speaker = models.CharField(max_length=80)
+    category = models.CharField(max_length=20, choices=Category.choices)
+    level = models.CharField(max_length=2, choices=Level.choices, default=Level.B1)
+    youtube_id = models.CharField(max_length=20)
+    start_sec = models.PositiveSmallIntegerField(default=0)
+    end_sec = models.PositiveSmallIntegerField()
+    transcript = models.TextField()
+    order = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("category", "order", "id")
+        verbose_name = "Shadow clip"
+        verbose_name_plural = "Shadow clips"
+
+    def __str__(self) -> str:
+        return f"{self.speaker}: {self.title}"

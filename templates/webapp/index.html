@@ -483,7 +483,13 @@
     async function showGamesHome() {
       loading(); setHeader("Mashqlar", "Kitobni tanlang"); setBack(null);
       const list = await books();
-      setContent("px-4 py-4 pb-24 grid grid-cols-3 gap-3", list.map(bookCard).join(""));
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<button id="g-shadowpro" class="w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white text-left p-4 active:scale-[.99] transition">
+           <div class="font-bold">🎬 Shadowing Pro</div>
+           <div class="text-[12px] text-white/85 mt-0.5">Mashhur insonlar nutqi bilan talaffuzni charxlang</div>
+         </button>
+         <div class="grid grid-cols-3 gap-3">${list.map(bookCard).join("")}</div>`);
+      document.getElementById("g-shadowpro").addEventListener("click", () => showShadowList());
       contentEl.querySelectorAll(".js-book").forEach((el) => el.addEventListener("click", () =>
         showGameUnits({ id: el.dataset.id, number: el.dataset.num, title: el.dataset.title })));
     }
@@ -1510,6 +1516,109 @@
         document.getElementById("sh-again").addEventListener("click", () => startShadow(words, back));
       }
       render();
+    }
+
+    // ---- SHADOWING PRO (YouTube clips of famous speakers) ------------------
+    // The video is never downloaded — YouTube's own embedded player plays the
+    // segment (?start/&end), which keeps the feature free and copyright-safe.
+    let shadowCache = null;
+    const SHADOW_CATS = { speech: "Nutq", movie: "Kino", interview: "Intervyu", song: "Qo'shiq" };
+    const shWords = (s) => (s || "").toLowerCase().replace(/[^a-z'\s]/g, " ").split(/\s+/).filter(Boolean);
+    async function showShadowList(cat) {
+      loading(); setHeader("Shadowing Pro", "Mashhurlar bilan takrorlang"); setBack(showGamesHome);
+      if (!shadowCache) {
+        try { shadowCache = (await getJSON("api/shadowing/")).clips || []; }
+        catch (e) { return message("Kliplarni yuklab bo'lmadi."); }
+      }
+      if (!shadowCache.length) return message("Hozircha klip yo'q — tez orada qo'shiladi.");
+      const cats = [...new Set(shadowCache.map((c) => c.category))];
+      const list = cat ? shadowCache.filter((c) => c.category === cat) : shadowCache;
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="flex gap-2 flex-wrap">
+           <button data-cat="" class="js-shcat rounded-full px-3 py-1.5 text-[12px] font-semibold ${!cat ? "bg-accent text-accent-ink" : "bg-card border border-line"}">Hammasi</button>
+           ${cats.map((k) => `<button data-cat="${k}" class="js-shcat rounded-full px-3 py-1.5 text-[12px] font-semibold ${cat === k ? "bg-accent text-accent-ink" : "bg-card border border-line"}">${SHADOW_CATS[k] || k}</button>`).join("")}
+         </div>
+         ${list.map((c, idx) => `<button data-i="${idx}" class="js-shclip w-full text-left rounded-2xl bg-card border border-line p-3 active:scale-[.99] transition">
+            <div class="font-semibold text-sm">${esc(c.title)}</div>
+            <div class="text-[11px] text-muted mt-0.5">${esc(c.speaker)} · ${SHADOW_CATS[c.category] || ""} · ${esc(c.level)}</div>
+          </button>`).join("")}`);
+      contentEl.querySelectorAll(".js-shcat").forEach((el) => el.addEventListener("click", () => showShadowList(el.dataset.cat || undefined)));
+      contentEl.querySelectorAll(".js-shclip").forEach((el) => el.addEventListener("click", () => showShadowClip(list, Number(el.dataset.i), cat)));
+    }
+    const shadowEmbedUrl = (c) =>
+      `https://www.youtube-nocookie.com/embed/${c.youtube_id}?start=${c.start_sec}&end=${c.end_sec}&rel=0&modestbranding=1&playsinline=1`;
+    function showShadowClip(list, i, cat) {
+      const c = list[i];
+      setBack(() => showShadowList(cat));
+      setHeader(c.title, `${c.speaker} · ${c.level}`);
+      const targetCount = shWords(c.transcript).length;
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="relative w-full overflow-hidden rounded-2xl border border-line" style="padding-top:56.25%">
+           <iframe id="shp-frame" src="${shadowEmbedUrl(c)}" class="absolute inset-0 h-full w-full" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+         </div>
+         <div class="text-center">
+           <button id="shp-replay" class="rounded-full bg-card border border-line px-4 py-2 text-sm text-accent active:scale-95 transition">🔁 Qaytadan ko'rish</button>
+         </div>
+         <div class="rounded-2xl bg-card border border-line p-4 text-[15px] leading-relaxed">
+           ${c.transcript.split(/\s+/).map((t) => `<span class="js-shw ${initData ? "cursor-pointer" : ""} rounded px-0.5 transition">${esc(t)}</span>`).join(" ")}
+         </div>
+         ${initData ? '<p class="text-[11px] text-muted text-center">Bilmagan so\'zingizni bosing — Lug\'atimga qo\'shiladi</p>' : ""}
+         ${SpeechRec ? `<div class="text-center pt-1">
+            <button id="shp-mic" class="mx-auto grid h-20 w-20 place-items-center rounded-full bg-accent text-accent-ink text-3xl active:scale-95 transition">🎤</button>
+            <div class="text-xs text-muted mt-2">Eshiting, so'ng tugmani bosib takrorlang</div>
+            <p id="shp-res" class="text-sm min-h-[1.5em] mt-1"></p>
+          </div>` : `<p class="text-center text-xs text-muted">🎧 Eshiting va ovoz chiqarib takrorlang (bu qurilmada mikrofon tahlili yo'q — Chrome'da oching)</p>`}
+         <div class="flex justify-between pt-1">
+           ${i > 0 ? '<button id="shp-prev" class="text-sm text-accent">← Oldingi</button>' : "<span></span>"}
+           ${i < list.length - 1 ? '<button id="shp-next" class="text-sm text-accent">Keyingi →</button>' : "<span></span>"}
+         </div>`);
+      document.getElementById("shp-replay").addEventListener("click", () => {
+        document.getElementById("shp-frame").src = shadowEmbedUrl(c) + "&autoplay=1";
+      });
+      const prev = document.getElementById("shp-prev"), next = document.getElementById("shp-next");
+      if (prev) prev.addEventListener("click", () => showShadowClip(list, i - 1, cat));
+      if (next) next.addEventListener("click", () => showShadowClip(list, i + 1, cat));
+      if (initData) contentEl.querySelectorAll(".js-shw").forEach((el) => el.addEventListener("click", async () => {
+        const word = shWords(el.textContent)[0];
+        if (!word) return;
+        try {
+          await postJSON("api/mywords/", { add: [{ en: word }] });
+          el.classList.add("underline", "decoration-amber-400");
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+        } catch (e) {}
+      }));
+      if (!SpeechRec) return;
+      const mic = document.getElementById("shp-mic"), res = document.getElementById("shp-res");
+      let busy = false;
+      mic.addEventListener("click", () => {
+        if (busy) return;
+        busy = true;
+        const rec = new SpeechRec();
+        rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 3;
+        mic.classList.add("a-listen"); res.textContent = "🎙 Tinglanmoqda…"; res.className = "text-sm text-muted min-h-[1.5em] mt-1";
+        rec.onresult = (e) => {
+          const heard = new Set(shWords([...e.results[0]].map((r) => r.transcript).join(" ")));
+          let hit = 0;
+          contentEl.querySelectorAll(".js-shw").forEach((el) => {
+            const w = shWords(el.textContent)[0];
+            if (w && heard.has(w)) { el.classList.add("text-emerald-400", "font-semibold"); hit++; }
+          });
+          const pct = Math.round((hit / Math.max(targetCount, 1)) * 100);
+          mic.classList.remove("a-listen");
+          const ok = pct >= 70;
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(ok ? "success" : "error");
+          res.innerHTML = ok
+            ? `<span class="text-emerald-400">✅ Ajoyib — ${pct}% mos!</span>`
+            : `<span class="text-rose-400">${pct}% mos</span> — yana bir urinib ko'ring`;
+          busy = false;
+        };
+        rec.onerror = (e) => {
+          mic.classList.remove("a-listen");
+          res.innerHTML = `<span class="text-rose-400">${e.error === "not-allowed" ? "Mikrofonga ruxsat bering" : "Ovoz eshitilmadi"} — qayta urining</span>`;
+          busy = false;
+        };
+        try { rec.start(); } catch (err) { mic.classList.remove("a-listen"); busy = false; }
+      });
     }
 
     // ---- LUG'ATIM tab (personal dictionary + pasted texts) -----------------

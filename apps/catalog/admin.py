@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 
-from .models import Book, Unit, Word
+from .models import Book, ShadowClip, Unit, Word
 
 
 class UnitInline(TabularInline):
@@ -53,3 +53,10 @@ class WordAdmin(ModelAdmin):
                 '<img src="{}" style="height:36px;border-radius:4px" />', obj.image.url
             )
         return "—"
+
+
+@admin.register(ShadowClip)
+class ShadowClipAdmin(ModelAdmin):
+    list_display = ("title", "speaker", "category", "level", "start_sec", "end_sec", "is_active")
+    list_filter = ("category", "level", "is_active")
+    search_fields = ("title", "speaker", "transcript")

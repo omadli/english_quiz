@@ -38,6 +38,7 @@ urlpatterns = [
     path("webapp/api/words/<int:unit_id>/", catalog_views.api_words, name="webapp_words"),
     path("webapp/api/words/", catalog_views.api_practice_words, name="webapp_practice_words"),
     path("webapp/api/search/", catalog_views.api_search, name="webapp_search"),
+    path("webapp/api/shadowing/", catalog_views.api_shadow_clips, name="webapp_shadowing"),
     path("webapp/api/voice-sample/", catalog_views.api_voice_sample, name="webapp_voice_sample"),
     path("webapp/api/word-audio/<int:word_id>/", catalog_views.api_word_audio,
          name="webapp_word_audio"),

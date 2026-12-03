@@ -10,7 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from apps.accounts.models import TelegramAccount
-from apps.catalog.models import Book, Unit, Word
+from apps.catalog.models import Book, ShadowClip, Unit, Word
 from apps.common.tts import DEFAULT_VOICE, EN_VOICES, UZ_VOICES
 from apps.common.webapp_auth import parse_init_data
 from apps.learning.models import DailySession, LearnedWord, LearningProfile
@@ -141,6 +141,26 @@ def api_word_audio(request, word_id: int):
     resp = HttpResponse(data, content_type="audio/mpeg")
     resp["Cache-Control"] = "public, max-age=604800"
     return resp
+
+
+def api_shadow_clips(request):
+    """Shadowing Pro clip library — public, like books: the games tab works
+    without auth. The video plays via YouTube's embedded player."""
+    clips = [
+        {
+            "id": c.id,
+            "title": c.title,
+            "speaker": c.speaker,
+            "category": c.category,
+            "level": c.level,
+            "youtube_id": c.youtube_id,
+            "start_sec": c.start_sec,
+            "end_sec": c.end_sec,
+            "transcript": c.transcript,
+        }
+        for c in ShadowClip.objects.filter(is_active=True)
+    ]
+    return JsonResponse({"clips": clips})
 
 
 def api_search(request):
