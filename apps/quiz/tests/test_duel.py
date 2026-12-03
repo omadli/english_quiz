@@ -28,6 +28,19 @@ def test_create_freezes_a_full_question_set():
     }
 
 
+def test_relations_are_cached_for_async_handlers(django_assert_num_queries):
+    """The bot handler reads duel.book in async context, where a lazy FK load
+    raises — every service return must carry the relation pre-cached."""
+    book = _seed()
+    duel = create_duel(42, "Alice", book.pk)
+    with django_assert_num_queries(0):
+        assert duel.book.title == "B1"
+    join_duel(duel.token, 77, "Bob")
+    duel = record_score(duel.pk, 42, 5)
+    with django_assert_num_queries(0):
+        assert duel.book.title == "B1"
+
+
 def test_create_needs_at_least_four_words():
     book = _seed(word_count=3)
     assert create_duel(42, "Alice", book.pk) is None

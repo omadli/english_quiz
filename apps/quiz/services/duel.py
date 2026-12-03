@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 
-from apps.catalog.models import Unit
+from apps.catalog.models import Book, Unit
 from apps.learning.services.exam import build_questions
 from apps.quiz.models import Duel
 from apps.quiz.services.questions import sample_words
@@ -31,7 +31,12 @@ def _serialize(questions: list[dict]) -> list[dict]:
 
 
 def create_duel(telegram_id: int, name: str, book_id: int, count: int = DUEL_COUNT) -> Duel | None:
-    unit_ids = list(Unit.objects.filter(book_id=book_id).values_list("pk", flat=True))
+    # Fetch the Book instance (not just the id) so duel.book is cached on the
+    # returned object — the async bot handler may not lazy-load relations.
+    book = Book.objects.filter(pk=book_id).first()
+    if book is None:
+        return None
+    unit_ids = list(Unit.objects.filter(book=book).values_list("pk", flat=True))
     words = sample_words(unit_ids, count)
     if len(words) < 4:  # distractors need company
         return None
@@ -40,7 +45,7 @@ def create_duel(telegram_id: int, name: str, book_id: int, count: int = DUEL_COU
         token=secrets.token_urlsafe(8)[:12],
         challenger_telegram_id=telegram_id,
         challenger_name=name[:128],
-        book_id=book_id,
+        book=book,
         questions=_serialize(questions),
         interval_seconds=DUEL_INTERVAL,
     )
@@ -68,7 +73,7 @@ def join_duel(token: str, telegram_id: int, name: str) -> tuple[Duel | None, str
 
 def record_score(duel_id: int, telegram_id: int, score: int) -> Duel:
     """Store one player's score; the duel finishes when both are in."""
-    duel = Duel.objects.get(pk=duel_id)
+    duel = Duel.objects.select_related("book").get(pk=duel_id)
     if telegram_id == duel.challenger_telegram_id:
         duel.challenger_score = score
     elif telegram_id == duel.opponent_telegram_id:
