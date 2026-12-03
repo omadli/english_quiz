@@ -10,6 +10,7 @@ from bot.handlers import (
     books,
     common,
     daily,
+    duel,
     group_quiz,
     guardian,
     leaderboard,
@@ -47,6 +48,7 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(relations.router)
     dp.include_router(guardian.router)
     dp.include_router(leaderboard.router)
+    dp.include_router(duel.router)
     dp.include_router(mywords.router)
     dp.include_router(books.router)
     dp.include_router(menu.router)
