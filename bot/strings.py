@@ -183,6 +183,7 @@ BTN_START_HERE = "▶️ Bu testni boshlash"
 BTN_START_GROUP = "👥 Guruhda testni boshlash"
 BTN_SHARE = "🔗 Testni ulashish"
 QUIZ_READY_PROMPT = "Tayyormisiz? 🎯"
+QUIZ_CONTROL_HINT = "⏸ Xohlagan payt: /pause — pauza, /stop — to'xtatish"
 SHARE_TEXT = "🧠 Men bu testni sizga ulashdim! «▶️ Testni boshlash» bosing 👇"
 BTN_START_SHARED = "▶️ Testni boshlash"
 SHARE_INLINE_HINT = (

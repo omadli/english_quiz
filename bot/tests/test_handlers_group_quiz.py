@@ -254,3 +254,30 @@ async def test_go_quiz_launches_with_ready_people(mock_get_session, mock_create_
     # The scheduled coroutine was handed to the mocked create_task without
     # being awaited; close it so Python doesn't warn on GC.
     mock_create_task.call_args.args[0].close()
+
+
+async def test_cmd_stop_in_private_stops_the_personal_quiz():
+    from aiogram.enums import ChatType
+
+    from bot.handlers import group_quiz
+    from bot.quiz_control import clear_control, get_control, new_control
+
+    chat_id = 555
+    new_control(chat_id)
+    message = AsyncMock()
+    message.chat = MagicMock(id=chat_id, type=ChatType.PRIVATE)
+    await group_quiz.cmd_stop(message)
+    assert get_control(chat_id).stopped is True
+    assert "To'xtatildi" in message.answer.call_args.args[0]
+    clear_control(chat_id)
+
+
+async def test_cmd_stop_in_private_without_quiz_says_nothing_to_stop():
+    from aiogram.enums import ChatType
+
+    from bot.handlers import group_quiz
+
+    message = AsyncMock()
+    message.chat = MagicMock(id=556, type=ChatType.PRIVATE)
+    await group_quiz.cmd_stop(message)
+    assert "yo'q" in message.answer.call_args.args[0]

@@ -291,6 +291,7 @@ async def run_personal_quiz(
 
     control = new_control(chat_id)
     try:
+        await bot.send_message(chat_id, strings.QUIZ_CONTROL_HINT)
         correct = await _run_personal_loop(bot, chat_id, questions, timer, control)
     finally:
         clear_control(chat_id)
