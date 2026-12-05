@@ -128,6 +128,14 @@
         if (initData) localStorage.setItem(INIT_KEY, initData);
         else initData = localStorage.getItem(INIT_KEY) || "";
       } catch (e) {}
+      // Restored iOS webviews sometimes keep the launch params only in the URL
+      // hash — recover initData from there if the SDK missed it.
+      if (!initData) {
+        try {
+          const m = (location.hash || "").match(/tgWebAppData=([^&]+)/);
+          if (m) { initData = decodeURIComponent(m[1]); localStorage.setItem(INIT_KEY, initData); }
+        } catch (e) {}
+      }
     }
 
     const titleEl = document.getElementById("title");
@@ -1642,9 +1650,18 @@
         <button data-my-id="${w.my_id}" aria-label="O'chirish" class="js-my-del absolute -top-1.5 -right-1.5 h-6 w-6 grid place-items-center rounded-full bg-card border border-line text-muted text-[11px] shadow-card">✕</button>
         ${pendingForm}</div>`;
     }
+    // Dead-end-free auth error: the session lost its Telegram identity (stale
+    // webview restore) — tell the user how to recover and give them the button.
+    function needFreshOpen(title) {
+      setHeader(title, "Sessiya eskirgan"); setBack(null);
+      setContent("px-4 py-16 text-center space-y-4",
+        `<p class="text-sm text-muted leading-relaxed">Telegram kimlik ma'lumotini bermadi.<br/>Mini App'ni yopib, botdagi «🌐 Mini App» tugmasidan qaytadan oching.</p>
+         <button id="ta-close" class="rounded-2xl bg-accent text-accent-ink font-semibold px-6 py-3 active:scale-95 transition">🔄 Yopish</button>`);
+      document.getElementById("ta-close").addEventListener("click", () => { try { tg.close(); } catch (e) {} });
+    }
     async function showMyWords() {
       loading(); setHeader("Lug'atim", "Shaxsiy so'zlaringiz"); setBack(null);
-      if (!initData) return message("Lug'atim faqat Telegram ichida ishlaydi — botdan oching.");
+      if (!initData) return inTelegram ? needFreshOpen("Lug'atim") : message("Lug'atim faqat Telegram ichida ishlaydi — botdan oching.");
       let words = [];
       try { words = (await getJSON("api/mywords/")).words || []; }
       catch (e) { return message("Lug'atni yuklab bo'lmadi. Botga /start yuborib qayta urining."); }
