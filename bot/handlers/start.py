@@ -66,6 +66,11 @@ async def cmd_start(
 ) -> None:
     await state.clear()
     payload = command.args or ""
+    if payload.startswith("d") and len(payload) > 1 and message.chat.type == ChatType.PRIVATE:
+        from bot.handlers.duel import handle_duel_start  # local import avoids a cycle
+
+        await handle_duel_start(message, payload[1:])
+        return
     if payload.startswith("login_"):
         code = await sync_to_async(fulfill_login_request)(payload[len("login_"):], user)
         await message.answer(

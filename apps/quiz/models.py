@@ -91,3 +91,36 @@ class GroupQuizParticipant(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"GroupQuizParticipant(session={self.session_id}, tg={self.telegram_id})"
+
+
+class Duel(TimeStampedModel):
+    """A 1v1 challenge: both players answer the SAME frozen question set.
+
+    Questions are serialized at creation so the opponent gets identical prompts
+    and options — a fresh build would reshuffle distractors and skew fairness.
+    Keyed by raw telegram ids like the other quiz models (no User FK needed).
+    """
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        FINISHED = "finished", "Finished"
+
+    token = models.CharField(max_length=16, unique=True, db_index=True)
+    challenger_telegram_id = models.BigIntegerField(db_index=True)
+    challenger_name = models.CharField(max_length=128, blank=True, default="")
+    opponent_telegram_id = models.BigIntegerField(null=True, blank=True)
+    opponent_name = models.CharField(max_length=128, blank=True, default="")
+    book = models.ForeignKey(
+        "catalog.Book", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    questions = models.JSONField(default=_empty_list)
+    interval_seconds = models.PositiveSmallIntegerField(default=30)
+    challenger_score = models.SmallIntegerField(null=True, blank=True)
+    opponent_score = models.SmallIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        return f"Duel(#{self.pk}, {self.status})"

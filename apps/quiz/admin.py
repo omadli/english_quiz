@@ -1,7 +1,22 @@
 from django.contrib import admin
 from unfold.admin import ModelAdmin
 
-from .models import GroupQuizParticipant, GroupQuizQuestion, GroupQuizSession
+from .models import Duel, GroupQuizParticipant, GroupQuizQuestion, GroupQuizSession
+
+
+@admin.register(Duel)
+class DuelAdmin(ModelAdmin):
+    list_display = (
+        "token",
+        "challenger_name",
+        "challenger_score",
+        "opponent_name",
+        "opponent_score",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status",)
+    raw_id_fields = ("book",)
 
 
 @admin.register(GroupQuizSession)

@@ -6,6 +6,7 @@ from django.urls import path
 from apps.accounts import views as accounts_views
 from apps.adminpanel import views as adminpanel_views
 from apps.catalog import views as catalog_views
+from apps.mywords import views as mywords_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -37,6 +38,7 @@ urlpatterns = [
     path("webapp/api/words/<int:unit_id>/", catalog_views.api_words, name="webapp_words"),
     path("webapp/api/words/", catalog_views.api_practice_words, name="webapp_practice_words"),
     path("webapp/api/search/", catalog_views.api_search, name="webapp_search"),
+    path("webapp/api/shadowing/", catalog_views.api_shadow_clips, name="webapp_shadowing"),
     path("webapp/api/voice-sample/", catalog_views.api_voice_sample, name="webapp_voice_sample"),
     path("webapp/api/word-audio/<int:word_id>/", catalog_views.api_word_audio,
          name="webapp_word_audio"),
@@ -56,6 +58,10 @@ urlpatterns = [
     path("webapp/api/ward/<int:learner_id>/settings/", catalog_views.api_ward_settings,
          name="webapp_ward_settings"),
     path("webapp/api/dashboard/", catalog_views.api_dashboard, name="webapp_dashboard"),
+    # Personal dictionary: own words, pasted texts, marked unknown words.
+    path("webapp/api/mywords/", mywords_views.api_mywords, name="webapp_mywords"),
+    path("webapp/api/mytexts/", mywords_views.api_mytexts, name="webapp_mytexts"),
+    path("webapp/api/mytexts/mark/", mywords_views.api_mark_text, name="webapp_mytexts_mark"),
     path("webapp/api/ward/<int:learner_id>/dashboard/", catalog_views.api_ward_dashboard,
          name="webapp_ward_dashboard"),
 ]

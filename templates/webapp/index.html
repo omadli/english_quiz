@@ -102,6 +102,9 @@
     <button data-tab="games" class="js-tab flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[11px]">
       <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 11h4m-2-2v4m5-1h.01M18 12h.01M17 5a4 4 0 0 1 4 4v.5a6.5 6.5 0 0 1-6.5 6.5c-1 0-1.9-.5-2.5-1.3-.6.8-1.5 1.3-2.5 1.3A6.5 6.5 0 0 1 3 9.5V9a4 4 0 0 1 4-4Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Mashqlar</button>
+    <button data-tab="mywords" class="js-tab flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[11px]">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v18l-7-4-7 4Z" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 8h6" stroke-linecap="round"/></svg>
+      Lug'atim</button>
     <button data-tab="profile" class="js-tab flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[11px]">
       <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0" stroke-linecap="round"/></svg>
       Profil</button>
@@ -125,6 +128,14 @@
         if (initData) localStorage.setItem(INIT_KEY, initData);
         else initData = localStorage.getItem(INIT_KEY) || "";
       } catch (e) {}
+      // Restored iOS webviews sometimes keep the launch params only in the URL
+      // hash — recover initData from there if the SDK missed it.
+      if (!initData) {
+        try {
+          const m = (location.hash || "").match(/tgWebAppData=([^&]+)/);
+          if (m) { initData = decodeURIComponent(m[1]); localStorage.setItem(INIT_KEY, initData); }
+        } catch (e) {}
+      }
     }
 
     const titleEl = document.getElementById("title");
@@ -195,6 +206,9 @@
     }
     let _wordAudio = null;
     function playWord(wordId, fallbackText, lang) {
+      // Personal-dictionary words without a catalog match carry a "u<pk>" id —
+      // there is no server audio for them, go straight to browser TTS.
+      if (!/^\d+$/.test(String(wordId))) return speak(fallbackText, lang);
       try { if (_wordAudio) _wordAudio.pause(); } catch (e) {}
       const a = new Audio(wordAudioUrl(wordId, lang));
       _wordAudio = a;
@@ -477,7 +491,13 @@
     async function showGamesHome() {
       loading(); setHeader("Mashqlar", "Kitobni tanlang"); setBack(null);
       const list = await books();
-      setContent("px-4 py-4 pb-24 grid grid-cols-3 gap-3", list.map(bookCard).join(""));
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<button id="g-shadowpro" class="w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-600 text-white text-left p-4 active:scale-[.99] transition">
+           <div class="font-bold">🎬 Shadowing Pro</div>
+           <div class="text-[12px] text-white/85 mt-0.5">Mashhur insonlar nutqi bilan talaffuzni charxlang</div>
+         </button>
+         <div class="grid grid-cols-3 gap-3">${list.map(bookCard).join("")}</div>`);
+      document.getElementById("g-shadowpro").addEventListener("click", () => showShadowList());
       contentEl.querySelectorAll(".js-book").forEach((el) => el.addEventListener("click", () =>
         showGameUnits({ id: el.dataset.id, number: el.dataset.num, title: el.dataset.title })));
     }
@@ -1506,6 +1526,249 @@
       render();
     }
 
+    // ---- SHADOWING PRO (YouTube clips of famous speakers) ------------------
+    // The video is never downloaded — YouTube's own embedded player plays the
+    // segment (?start/&end), which keeps the feature free and copyright-safe.
+    let shadowCache = null;
+    const SHADOW_CATS = { speech: "Nutq", movie: "Kino", interview: "Intervyu", song: "Qo'shiq" };
+    const shWords = (s) => (s || "").toLowerCase().replace(/[^a-z'\s]/g, " ").split(/\s+/).filter(Boolean);
+    async function showShadowList(cat) {
+      loading(); setHeader("Shadowing Pro", "Mashhurlar bilan takrorlang"); setBack(showGamesHome);
+      if (!shadowCache) {
+        try { shadowCache = (await getJSON("api/shadowing/")).clips || []; }
+        catch (e) { return message("Kliplarni yuklab bo'lmadi."); }
+      }
+      if (!shadowCache.length) return message("Hozircha klip yo'q — tez orada qo'shiladi.");
+      const cats = [...new Set(shadowCache.map((c) => c.category))];
+      const list = cat ? shadowCache.filter((c) => c.category === cat) : shadowCache;
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="flex gap-2 flex-wrap">
+           <button data-cat="" class="js-shcat rounded-full px-3 py-1.5 text-[12px] font-semibold ${!cat ? "bg-accent text-accent-ink" : "bg-card border border-line"}">Hammasi</button>
+           ${cats.map((k) => `<button data-cat="${k}" class="js-shcat rounded-full px-3 py-1.5 text-[12px] font-semibold ${cat === k ? "bg-accent text-accent-ink" : "bg-card border border-line"}">${SHADOW_CATS[k] || k}</button>`).join("")}
+         </div>
+         ${list.map((c, idx) => `<button data-i="${idx}" class="js-shclip w-full text-left rounded-2xl bg-card border border-line p-3 active:scale-[.99] transition">
+            <div class="font-semibold text-sm">${esc(c.title)}</div>
+            <div class="text-[11px] text-muted mt-0.5">${esc(c.speaker)} · ${SHADOW_CATS[c.category] || ""} · ${esc(c.level)}</div>
+          </button>`).join("")}`);
+      contentEl.querySelectorAll(".js-shcat").forEach((el) => el.addEventListener("click", () => showShadowList(el.dataset.cat || undefined)));
+      contentEl.querySelectorAll(".js-shclip").forEach((el) => el.addEventListener("click", () => showShadowClip(list, Number(el.dataset.i), cat)));
+    }
+    const shadowEmbedUrl = (c) =>
+      `https://www.youtube-nocookie.com/embed/${c.youtube_id}?start=${c.start_sec}&end=${c.end_sec}&rel=0&modestbranding=1&playsinline=1`;
+    function showShadowClip(list, i, cat) {
+      const c = list[i];
+      setBack(() => showShadowList(cat));
+      setHeader(c.title, `${c.speaker} · ${c.level}`);
+      const targetCount = shWords(c.transcript).length;
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="relative w-full overflow-hidden rounded-2xl border border-line" style="padding-top:56.25%">
+           <iframe id="shp-frame" src="${shadowEmbedUrl(c)}" class="absolute inset-0 h-full w-full" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+         </div>
+         <div class="text-center">
+           <button id="shp-replay" class="rounded-full bg-card border border-line px-4 py-2 text-sm text-accent active:scale-95 transition">🔁 Qaytadan ko'rish</button>
+         </div>
+         <div class="rounded-2xl bg-card border border-line p-4 text-[15px] leading-relaxed">
+           ${c.transcript.split(/\s+/).map((t) => `<span class="js-shw ${initData ? "cursor-pointer" : ""} rounded px-0.5 transition">${esc(t)}</span>`).join(" ")}
+         </div>
+         ${initData ? '<p class="text-[11px] text-muted text-center">Bilmagan so\'zingizni bosing — Lug\'atimga qo\'shiladi</p>' : ""}
+         ${SpeechRec ? `<div class="text-center pt-1">
+            <button id="shp-mic" class="mx-auto grid h-20 w-20 place-items-center rounded-full bg-accent text-accent-ink text-3xl active:scale-95 transition">🎤</button>
+            <div class="text-xs text-muted mt-2">Eshiting, so'ng tugmani bosib takrorlang</div>
+            <p id="shp-res" class="text-sm min-h-[1.5em] mt-1"></p>
+          </div>` : `<p class="text-center text-xs text-muted">🎧 Eshiting va ovoz chiqarib takrorlang (bu qurilmada mikrofon tahlili yo'q — Chrome'da oching)</p>`}
+         <div class="flex justify-between pt-1">
+           ${i > 0 ? '<button id="shp-prev" class="text-sm text-accent">← Oldingi</button>' : "<span></span>"}
+           ${i < list.length - 1 ? '<button id="shp-next" class="text-sm text-accent">Keyingi →</button>' : "<span></span>"}
+         </div>`);
+      document.getElementById("shp-replay").addEventListener("click", () => {
+        document.getElementById("shp-frame").src = shadowEmbedUrl(c) + "&autoplay=1";
+      });
+      const prev = document.getElementById("shp-prev"), next = document.getElementById("shp-next");
+      if (prev) prev.addEventListener("click", () => showShadowClip(list, i - 1, cat));
+      if (next) next.addEventListener("click", () => showShadowClip(list, i + 1, cat));
+      if (initData) contentEl.querySelectorAll(".js-shw").forEach((el) => el.addEventListener("click", async () => {
+        const word = shWords(el.textContent)[0];
+        if (!word) return;
+        try {
+          await postJSON("api/mywords/", { add: [{ en: word }] });
+          el.classList.add("underline", "decoration-amber-400");
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+        } catch (e) {}
+      }));
+      if (!SpeechRec) return;
+      const mic = document.getElementById("shp-mic"), res = document.getElementById("shp-res");
+      let busy = false;
+      mic.addEventListener("click", () => {
+        if (busy) return;
+        busy = true;
+        const rec = new SpeechRec();
+        rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 3;
+        mic.classList.add("a-listen"); res.textContent = "🎙 Tinglanmoqda…"; res.className = "text-sm text-muted min-h-[1.5em] mt-1";
+        rec.onresult = (e) => {
+          const heard = new Set(shWords([...e.results[0]].map((r) => r.transcript).join(" ")));
+          let hit = 0;
+          contentEl.querySelectorAll(".js-shw").forEach((el) => {
+            const w = shWords(el.textContent)[0];
+            if (w && heard.has(w)) { el.classList.add("text-emerald-400", "font-semibold"); hit++; }
+          });
+          const pct = Math.round((hit / Math.max(targetCount, 1)) * 100);
+          mic.classList.remove("a-listen");
+          const ok = pct >= 70;
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(ok ? "success" : "error");
+          res.innerHTML = ok
+            ? `<span class="text-emerald-400">✅ Ajoyib — ${pct}% mos!</span>`
+            : `<span class="text-rose-400">${pct}% mos</span> — yana bir urinib ko'ring`;
+          busy = false;
+        };
+        rec.onerror = (e) => {
+          mic.classList.remove("a-listen");
+          res.innerHTML = `<span class="text-rose-400">${e.error === "not-allowed" ? "Mikrofonga ruxsat bering" : "Ovoz eshitilmadi"} — qayta urining</span>`;
+          busy = false;
+        };
+        try { rec.start(); } catch (err) { mic.classList.remove("a-listen"); busy = false; }
+      });
+    }
+
+    // ---- LUG'ATIM tab (personal dictionary + pasted texts) -----------------
+    async function postJSON(url, body) {
+      const res = await fetch(API + url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(initData ? { "X-Telegram-Init-Data": initData } : {}) },
+        body: JSON.stringify(body || {}),
+      });
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
+    }
+    function myWordRow(w) {
+      const pendingForm = w.pending
+        ? `<div class="flex gap-2 mt-1.5">
+             <input data-my-id="${w.my_id}" placeholder="tarjimasini yozing…" class="js-uz-input flex-1 rounded-xl bg-card border border-amber-400/40 px-3 py-2 text-sm" />
+             <button data-my-id="${w.my_id}" class="js-uz-save rounded-xl bg-accent text-accent-ink text-sm font-semibold px-4">OK</button>
+           </div>` : "";
+      return `<div class="relative">
+        ${wordCard(w)}
+        <button data-my-id="${w.my_id}" aria-label="O'chirish" class="js-my-del absolute -top-1.5 -right-1.5 h-6 w-6 grid place-items-center rounded-full bg-card border border-line text-muted text-[11px] shadow-card">✕</button>
+        ${pendingForm}</div>`;
+    }
+    // Dead-end-free auth error: the session lost its Telegram identity (stale
+    // webview restore) — tell the user how to recover and give them the button.
+    function needFreshOpen(title) {
+      setHeader(title, "Sessiya eskirgan"); setBack(null);
+      setContent("px-4 py-16 text-center space-y-4",
+        `<p class="text-sm text-muted leading-relaxed">Telegram kimlik ma'lumotini bermadi.<br/>Mini App'ni yopib, botdagi «🌐 Mini App» tugmasidan qaytadan oching.</p>
+         <button id="ta-close" class="rounded-2xl bg-accent text-accent-ink font-semibold px-6 py-3 active:scale-95 transition">🔄 Yopish</button>`);
+      document.getElementById("ta-close").addEventListener("click", () => { try { tg.close(); } catch (e) {} });
+    }
+    async function showMyWords() {
+      loading(); setHeader("Lug'atim", "Shaxsiy so'zlaringiz"); setBack(null);
+      if (!initData) return inTelegram ? needFreshOpen("Lug'atim") : message("Lug'atim faqat Telegram ichida ishlaydi — botdan oching.");
+      let words = [];
+      try { words = (await getJSON("api/mywords/")).words || []; }
+      catch (e) { return message("Lug'atni yuklab bo'lmadi. Botga /start yuborib qayta urining."); }
+      const ready = words.filter((w) => !w.pending);
+      setHeader("Lug'atim", `${words.length} ta so'z`);
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="grid grid-cols-3 gap-2">
+           <button id="mw-add" class="rounded-2xl bg-accent text-accent-ink text-[13px] font-semibold py-3 active:scale-[.98] transition">➕ So'z</button>
+           <button id="mw-texts" class="rounded-2xl bg-card border border-line text-[13px] font-semibold py-3 active:scale-[.98] transition">📄 Matnlar</button>
+           <button id="mw-play" class="rounded-2xl ${ready.length >= 4 ? "bg-card border border-line" : "bg-card/50 border border-line text-muted"} text-[13px] font-semibold py-3 active:scale-[.98] transition">🎮 ${ready.length >= 4 ? "O'ynash" : `${ready.length}/4 so'z`}</button>
+         </div>
+         <div id="mw-form" class="hidden space-y-2 rounded-2xl bg-card border border-line p-3">
+           <input id="mw-en" placeholder="inglizcha so'z" autocapitalize="none" class="w-full rounded-xl bg-bg border border-line px-3 py-2 text-sm" />
+           <input id="mw-uz" placeholder="tarjimasi — bazadan topilsa shart emas" class="w-full rounded-xl bg-bg border border-line px-3 py-2 text-sm" />
+           <button id="mw-save" class="w-full rounded-xl bg-accent text-accent-ink font-semibold py-2.5 text-sm">Saqlash</button>
+         </div>
+         ${words.length ? words.map(myWordRow).join("")
+           : `<p class="text-center text-sm text-muted py-10">Lug'atingiz hozircha bo'sh.<br/>So'z qo'shing yoki matn joylab, bilmagan so'zlaringizni belgilang.</p>`}`);
+      bindWordCards();
+      document.getElementById("mw-add").addEventListener("click", () => {
+        document.getElementById("mw-form").classList.toggle("hidden");
+        document.getElementById("mw-en").focus();
+      });
+      document.getElementById("mw-texts").addEventListener("click", showMyTexts);
+      document.getElementById("mw-play").addEventListener("click", () => {
+        if (ready.length >= 4) { setHeader("Lug'atim o'yinlari", `${ready.length} ta so'z`); setBack(showMyWords); gameMenu(ready, showMyWords); }
+      });
+      document.getElementById("mw-save").addEventListener("click", async () => {
+        const en = document.getElementById("mw-en").value.trim();
+        const uz = document.getElementById("mw-uz").value.trim();
+        if (!en) return;
+        try { await postJSON("api/mywords/", { add: [{ en, uz }] }); showMyWords(); } catch (e) {}
+      });
+      contentEl.querySelectorAll(".js-uz-save").forEach((el) => el.addEventListener("click", async () => {
+        const input = contentEl.querySelector(`.js-uz-input[data-my-id="${el.dataset.myId}"]`);
+        const uz = input ? input.value.trim() : "";
+        if (!uz) return;
+        try { await postJSON("api/mywords/", { set_uz: { id: Number(el.dataset.myId), uz } }); showMyWords(); } catch (e) {}
+      }));
+      contentEl.querySelectorAll(".js-my-del").forEach((el) => el.addEventListener("click", async () => {
+        try { await postJSON("api/mywords/", { delete: [Number(el.dataset.myId)] }); showMyWords(); } catch (e) {}
+      }));
+    }
+    async function showMyTexts() {
+      loading(); setHeader("Matnlarim", "Matn joylang, so'z tering"); setBack(showMyWords);
+      let texts = [];
+      try { texts = (await getJSON("api/mytexts/")).texts || []; } catch (e) { return message("Yuklab bo'lmadi."); }
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<button id="mt-new" class="w-full rounded-2xl bg-accent text-accent-ink font-semibold py-3 active:scale-[.99] transition">➕ Matn qo'shish</button>
+         <div id="mt-form" class="hidden space-y-2 rounded-2xl bg-card border border-line p-3">
+           <textarea id="mt-content" rows="6" placeholder="Inglizcha matnni shu yerga joylang…" class="w-full rounded-xl bg-bg border border-line px-3 py-2 text-sm"></textarea>
+           <button id="mt-save" class="w-full rounded-xl bg-accent text-accent-ink font-semibold py-2.5 text-sm">Saqlash</button>
+         </div>
+         ${texts.length ? texts.map((t) => `<button data-id="${t.id}" class="js-text w-full text-left rounded-2xl bg-card border border-line p-3 active:scale-[.99] transition">
+             <div class="font-semibold text-sm truncate">${esc(t.title)}</div>
+             <div class="text-[11px] text-muted mt-0.5">${esc(t.created_at)} · ${t.word_count} ta so'z olingan</div>
+           </button>`).join("")
+           : `<p class="text-center text-sm text-muted py-10">Hali matn yo'q.</p>`}`);
+      document.getElementById("mt-new").addEventListener("click", () => {
+        document.getElementById("mt-form").classList.toggle("hidden");
+        document.getElementById("mt-content").focus();
+      });
+      document.getElementById("mt-save").addEventListener("click", async () => {
+        const content = document.getElementById("mt-content").value.trim();
+        if (!content) return;
+        try { const r = await postJSON("api/mytexts/", { content }); showTextReader(r.id); } catch (e) {}
+      });
+      contentEl.querySelectorAll(".js-text").forEach((el) =>
+        el.addEventListener("click", () => showTextReader(Number(el.dataset.id))));
+    }
+    async function showTextReader(id) {
+      loading(); setBack(showMyTexts);
+      let t = null;
+      try { t = await getJSON(`api/mytexts/?id=${id}`); } catch (e) { return message("Matn topilmadi."); }
+      setHeader(t.title, "Bilmagan so'zingizni bosib belgilang");
+      const known = new Set(t.known || []);
+      const marked = new Set();
+      // Split keeps separators: English word runs become tappable tokens, the rest
+      // (spaces, punctuation, non-Latin) renders untouched.
+      const html = t.content.split(/([A-Za-z][A-Za-z'-]*)/).map((tok, i) => {
+        if (!/^[A-Za-z]/.test(tok)) return esc(tok);
+        const low = tok.toLowerCase();
+        if (known.has(low)) return `<span class="text-emerald-400">${esc(tok)}</span>`;
+        return `<span data-w="${esc(low)}" class="js-tok cursor-pointer rounded px-0.5 transition">${esc(tok)}</span>`;
+      }).join("");
+      setContent("px-4 py-4 pb-24 space-y-3",
+        `<div class="rounded-2xl bg-card border border-line p-4 text-[15px] leading-relaxed whitespace-pre-wrap">${html}</div>
+         <button id="tr-save" class="w-full rounded-2xl bg-accent text-accent-ink font-semibold py-3 hidden active:scale-[.99] transition">💾 Lug'atga qo'shish (<span id="tr-count">0</span>)</button>
+         <button id="tr-del" class="w-full text-center text-[12px] text-muted py-1">✕ Matnni o'chirish</button>`);
+      contentEl.querySelectorAll(".js-tok").forEach((el) => el.addEventListener("click", () => {
+        const w = el.dataset.w;
+        marked.has(w) ? marked.delete(w) : marked.add(w);
+        contentEl.querySelectorAll(`.js-tok[data-w="${CSS.escape(w)}"]`).forEach((s) => {
+          s.classList.toggle("bg-amber-400/30", marked.has(w));
+          s.classList.toggle("text-amber-300", marked.has(w));
+        });
+        document.getElementById("tr-save").classList.toggle("hidden", !marked.size);
+        document.getElementById("tr-count").textContent = marked.size;
+      }));
+      document.getElementById("tr-save").addEventListener("click", async () => {
+        try { await postJSON("api/mytexts/mark/", { text_id: Number(id), words: [...marked] }); showMyWords(); } catch (e) {}
+      });
+      document.getElementById("tr-del").addEventListener("click", async () => {
+        try { await postJSON("api/mytexts/", { delete: Number(id) }); showMyTexts(); } catch (e) {}
+      });
+    }
+
     // ---- search (Kitoblar tab) --------------------------------------------
     let searchTimer = null, searchActive = false;
     async function runSearch(q) {
@@ -1535,6 +1798,7 @@
       if (next === "books") showBooks();
       else if (next === "today") showToday();
       else if (next === "games") showGamesHome();
+      else if (next === "mywords") showMyWords();
       else showProfile();
     }
     document.querySelectorAll(".js-tab").forEach((el) => el.addEventListener("click", () => setTab(el.dataset.tab)));
@@ -1543,7 +1807,7 @@
     // here — hide them so the public book browser + games stand alone. Books and
     // Mashqlar are fully public.
     if (!inTelegram) {
-      document.querySelectorAll('.js-tab[data-tab="today"], .js-tab[data-tab="profile"]')
+      document.querySelectorAll('.js-tab[data-tab="today"], .js-tab[data-tab="mywords"], .js-tab[data-tab="profile"]')
         .forEach((el) => el.classList.add("hidden"));
     }
 
@@ -1560,6 +1824,7 @@
     // learned-set fetch alone; the cap is only there for a stalled connection.
     Promise.all([_learned, _prof]).then(() => {
       if (inTelegram && _view === "exam") { setTab("today", false); showExam(undefined, true); }
+      else if (inTelegram && _view === "mywords") setTab("mywords");
       else setTab(inTelegram && _view === "today" ? "today" : "books");
     });
   </script>

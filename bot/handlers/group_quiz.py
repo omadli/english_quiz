@@ -2,7 +2,7 @@ import asyncio
 import html
 
 from aiogram import Bot, F, Router
-from aiogram.enums import ParseMode
+from aiogram.enums import ChatType, ParseMode
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 from asgiref.sync import sync_to_async
@@ -286,6 +286,17 @@ async def _countdown_then_run(bot: Bot, session_id: int, chat_id: int, message_i
 
 @router.message(Command("stop"))
 async def cmd_stop(message: Message) -> None:
+    if message.chat.type == ChatType.PRIVATE:
+        # Personal quiz: stop via the live control (same as the qc:stop button).
+        from bot.quiz_control import get_control
+
+        control = get_control(message.chat.id)
+        if control is None or control.stopped:
+            await message.answer("To'xtatiladigan test yo'q.")
+            return
+        control.stop()
+        await message.answer("To'xtatildi!")
+        return
     if not await is_chat_admin(message.bot, message.chat.id, message.from_user.id):
         await message.answer(_NOT_ADMIN)
         return

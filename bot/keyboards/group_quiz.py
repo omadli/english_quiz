@@ -25,7 +25,7 @@ def units_keyboard(book_number: int, selected: list[int]) -> InlineKeyboardMarku
 
 
 _TYPE_LABELS = {"en_uz": "EN→UZ", "uz_en": "UZ→EN", "def_word": "Ta'rif"}
-COUNTS = [5, 10, 15, 20, 30]
+COUNTS = [5, 10, 20, 30, 50, 100]  # 100 — ko'p bo'limni (30+ unit) bir o'tirishda tekshirish uchun
 INTERVALS = [10, 15, 20, 30, 45, 60]
 
 

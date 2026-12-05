@@ -183,6 +183,7 @@ BTN_START_HERE = "▶️ Bu testni boshlash"
 BTN_START_GROUP = "👥 Guruhda testni boshlash"
 BTN_SHARE = "🔗 Testni ulashish"
 QUIZ_READY_PROMPT = "Tayyormisiz? 🎯"
+QUIZ_CONTROL_HINT = "⏸ Xohlagan payt: /pause — pauza, /stop — to'xtatish"
 SHARE_TEXT = "🧠 Men bu testni sizga ulashdim! «▶️ Testni boshlash» bosing 👇"
 BTN_START_SHARED = "▶️ Testni boshlash"
 SHARE_INLINE_HINT = (
@@ -240,3 +241,32 @@ BC_CONFIRM = (
 BC_CANCELLED = "❌ Bekor qilindi."
 BC_EMPTY = "Bu shartga mos foydalanuvchi topilmadi."
 BC_STARTED = "🚀 Boshlandi. Progress shu xabarda yangilanib turadi."
+
+# ---- duel -------------------------------------------------------------------
+DUEL_PICK_BOOK = "⚔️ <b>Duel!</b> Qaysi kitob so'zlaridan bellashamiz?"
+DUEL_NO_WORDS = "Bu kitobda duel uchun so'z yetarli emas."
+DUEL_CREATED = (
+    "⚔️ Duel tayyor: <b>{book}</b>, {count} ta savol.\n"
+    "Avval o'zingiz o'ynaysiz, keyin havolani do'stingizga yuboring!"
+)
+DUEL_SHARE = (
+    "⚔️ <b>{name}</b> sizni duelga chorlamoqda!\n"
+    "📚 {book} · {count} ta savol. Kim kuchli — bilib olamiz!\n\n{link}"
+)
+DUEL_YOUR_SCORE = "🎯 Sizning natijangiz: <b>{score}/{total}</b>"
+DUEL_WAIT_OPPONENT = (
+    "⏳ Endi raqibni kutamiz. Yuqoridagi xabarni do'stingizga forward qiling "
+    "yoki havolani yuboring."
+)
+DUEL_JOINED = "⚔️ <b>{name}</b> duelingizni qabul qildi — hozir o'ynayapti!"
+DUEL_RESULT = (
+    "⚔️ <b>Duel yakunlandi!</b>\n"
+    "👤 {challenger}: <b>{c_score}</b>\n"
+    "👤 {opponent}: <b>{o_score}</b>\n\n{outcome}"
+)
+DUEL_NOT_FOUND = "Bu duel topilmadi yoki eskirgan."
+DUEL_OWN_DONE = "Bu o'zingizning duelingiz — havolani do'stingizga yuboring."
+DUEL_TAKEN = "Bu duelni boshqa o'yinchi allaqachon qabul qilgan."
+DUEL_FINISHED_INFO = "Bu duel yakunlangan.\n{outcome}"
+DUEL_ABANDONED = "Duel yakunlanmadi — natija yozilmadi. /duel bilan yangisini boshlang."
+BTN_DUEL_ACCEPT = "⚔️ Duelni qabul qilish"

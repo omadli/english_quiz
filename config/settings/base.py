@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "apps.quiz",
     "apps.relations",
     "apps.adminpanel",
+    "apps.mywords",
 ]
 
 MIDDLEWARE = [
@@ -44,6 +45,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Django's default is "same-origin", which strips the Referer on the YouTube
+# embed request and makes the player fail with error 153 (Shadowing Pro).
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
