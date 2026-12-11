@@ -140,3 +140,6 @@ db.sqlite3
 
 # Generated word audio stays local — the server syncs its own copy
 media/audio/
+
+# Local Claude instructions stay out of the repo
+CLAUDE.md
