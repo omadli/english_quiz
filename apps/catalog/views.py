@@ -18,6 +18,7 @@ from apps.learning.services.dashboard import build_dashboard
 from apps.learning.services.profile_settings import clean_settings
 from apps.relations.services.guardian import ward_profile
 from apps.relations.services.reports import guardian_wards
+from bot.services.users import get_or_create_user
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,13 @@ def api_search(request):
 
 
 def _profile_from_request(request) -> LearningProfile | None:
-    """Resolve the caller's LearningProfile from a validated Telegram initData header."""
+    """Resolve the caller's LearningProfile from a validated Telegram initData header.
+
+    A valid signature is cryptographic proof the request comes from our bot's
+    Mini App, so an unseen telegram_id is REGISTERED on the spot rather than
+    rejected — users who opened the app before ever sending /start used to get
+    a blanket 401 on every personal tab.
+    """
     data = parse_init_data(request.headers.get("X-Telegram-Init-Data", ""))
     if data is None:
         return None
@@ -187,7 +194,15 @@ def _profile_from_request(request) -> LearningProfile | None:
         TelegramAccount.objects.select_related("user").filter(telegram_id=data.user.id).first()
     )
     if account is None:
-        return None
+        tg_user = data.user
+        _, profile, _ = get_or_create_user(
+            tg_user.id,
+            tg_user.username or "",
+            tg_user.first_name or "",
+            tg_user.last_name or "",
+            tg_user.language_code or "",
+        )
+        return profile
     profile, _ = LearningProfile.objects.get_or_create(user=account.user)
     return profile
 

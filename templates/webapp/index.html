@@ -124,9 +124,18 @@
     const INIT_KEY = "tg_init_data";
     let initData = tg && tg.initData ? tg.initData : "";
     if (inTelegram) {
+      // The server rejects initData older than 24h — a cache without a TTL
+      // eventually feeds every request a dead signature (401 on all tabs).
+      const INIT_TS = INIT_KEY + "_ts";
       try {
-        if (initData) localStorage.setItem(INIT_KEY, initData);
-        else initData = localStorage.getItem(INIT_KEY) || "";
+        if (initData) {
+          localStorage.setItem(INIT_KEY, initData);
+          localStorage.setItem(INIT_TS, String(Date.now()));
+        } else {
+          const age = Date.now() - Number(localStorage.getItem(INIT_TS) || 0);
+          if (age < 20 * 3600 * 1000) initData = localStorage.getItem(INIT_KEY) || "";
+          else { localStorage.removeItem(INIT_KEY); localStorage.removeItem(INIT_TS); }
+        }
       } catch (e) {}
       // Restored iOS webviews sometimes keep the launch params only in the URL
       // hash — recover initData from there if the SDK missed it.
@@ -180,8 +189,12 @@
     async function getJSON(url) {
       // Carry initData so authed endpoints (e.g. units → learned counts) can identify the user.
       const res = await fetch(API + url, initData ? { headers: { "X-Telegram-Init-Data": initData } } : {});
+      if (res.status === 401) dropInitCache();  // signature rejected — never reuse it
       if (!res.ok) throw new Error(res.status);
       return res.json();
+    }
+    function dropInitCache() {
+      try { localStorage.removeItem(INIT_KEY); localStorage.removeItem(INIT_KEY + "_ts"); } catch (e) {}
     }
     async function books() {
       if (!booksCache) booksCache = (await getJSON("api/books/")).books;
@@ -1664,7 +1677,10 @@
       if (!initData) return inTelegram ? needFreshOpen("Lug'atim") : message("Lug'atim faqat Telegram ichida ishlaydi — botdan oching.");
       let words = [];
       try { words = (await getJSON("api/mywords/")).words || []; }
-      catch (e) { return message("Lug'atni yuklab bo'lmadi. Botga /start yuborib qayta urining."); }
+      catch (e) {
+        if (String(e.message) === "401" && inTelegram) return needFreshOpen("Lug'atim");
+        return message("Lug'atni yuklab bo'lmadi (server xatosi). Birozdan so'ng qayta urining.");
+      }
       const ready = words.filter((w) => !w.pending);
       setHeader("Lug'atim", `${words.length} ta so'z`);
       setContent("px-4 py-4 pb-24 space-y-3",

@@ -62,12 +62,15 @@ def test_profile_rejects_stale_init_data(client, settings):
     assert resp.status_code == 401
 
 
-def test_profile_unknown_user_unauthorized(client, settings):
-    settings.BOT_TOKEN = TOKEN  # valid signature but no TelegramAccount for id 999
+def test_profile_unknown_user_is_auto_registered(client, settings):
+    # A valid signature proves the request came from our bot's Mini App, so an
+    # unseen telegram_id is registered on the spot instead of 401-ing.
+    settings.BOT_TOKEN = TOKEN
     resp = client.get(
         "/webapp/api/profile/", HTTP_X_TELEGRAM_INIT_DATA=_init_data({"id": 999, "first_name": "X"})
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 200
+    assert TelegramAccount.objects.filter(telegram_id=999).exists()
 
 
 def test_profile_get_returns_settings_and_progress(client, settings):
