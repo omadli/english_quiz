@@ -24,14 +24,7 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           command_timeout: 20m
-          script: |
-            set -euo pipefail
-            cd ~/english_quiz
-            git fetch origin main
-            git reset --hard origin/main
-            git lfs pull
-            docker compose -f compose.yaml -f compose.prod.yaml up -d --build
-            # Beat schedules live in the DB — a new one only exists once this runs.
-            docker compose -f compose.yaml -f compose.prod.yaml exec -T web python manage.py setup_periodic_tasks
-            docker image prune -f
-            docker compose -f compose.yaml -f compose.prod.yaml ps
+          # This key can only run /usr/local/bin/deploy-english_quiz on the server (forced
+          # command in authorized_keys); whatever is in `script` is ignored.
+          # To change the deploy steps, edit that file on the server.
+          script: deploy
